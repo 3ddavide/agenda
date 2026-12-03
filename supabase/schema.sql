@@ -23,6 +23,7 @@ create table if not exists public.tasks (
   date date,
   time text,                                   -- "HH:MM" oppure vuoto
   end_time text,                               -- fine della fascia oraria, "HH:MM" oppure vuoto
+  end_date date check (end_date is null or end_date >= date),  -- ultimo giorno per gli impegni su più giorni
   area text not null default 'pers' check (area in ('uni','sport','lavoro','pers','eventi')),
   dl boolean not null default false,           -- true = scadenza (esame, consegna)
   done boolean not null default false,

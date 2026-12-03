@@ -79,7 +79,9 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   (chiavi come in `config.js` → `habits[].k`), `top` = 3 priorità, `topd` = 3 booleani,
   `fx` = impegni fissi cambiati solo quel giorno (`{"train": {"skip": true}, "rec:<nome>": {"t": "HH:MM"}}`).
   Le chiavi `rec:` usano il `name` (o `id`) dell'impegno in `config.js`: rinominarlo fa perdere le modifiche.
-- `tasks`: attività singole con `date`, `time` ("HH:MM" o vuoto), `end_time` (fine fascia), `area`
+- `tasks`: attività con `date`, `end_date` (ultimo giorno, vuoto = un giorno solo), `time`
+  ("HH:MM" o vuoto; su più giorni vale per il primo), `end_time` (fine fascia; su più giorni vale
+  per l'ultimo), `area`
   (`uni` | `sport` | `lavoro` | `pers` | `eventi`), `dl` (scadenza), `done`.
   `date` vuota = elenco "Prima o poi" (vista Settimana).
 - `goals`: obiettivi del mese con `month` ("AAAA-MM").
@@ -88,6 +90,9 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - Gli impegni fissi (università, laboratorio, allenamenti, pulizia camera) NON sono nel
   database: vengono calcolati da `config.js` ogni volta che si apre l'app.
 - Riorganizzazione (`dayPlan` in `app.js`), solo calcolata e mai salvata:
+  - impegni su più giorni (`lastDay`, `onDay`): compaiono in ogni giorno; occupano dal `time` del
+    primo giorno a fine giornata, i giorni in mezzo per intero, l'ultimo fino a `end_time`; sono "in
+    sospeso" solo dopo l'ultimo giorno; le scadenze restano di un giorno solo;
   - attività senza ora di fine: durata stimata (`trainingDur` per area sport, altrimenti
     `defaultDur`); le scadenze senza fine non occupano tempo;
   - impegno fisso spostabile sovrapposto (allenamenti, `move: true`): va nel buco libero più

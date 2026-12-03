@@ -102,7 +102,9 @@ async function sendPush(sub: Sub, message: object) {
 async function buildMessage(db: ReturnType<typeof createClient>, userId: string) {
   const { today, tomorrow } = romeNow();
   const late = await db.from('tasks').select('id', { count: 'exact', head: true })
-    .eq('user_id', userId).eq('done', false).lt('date', today);
+    .eq('user_id', userId).eq('done', false).lt('date', today)
+    // Un impegno su più giorni è in sospeso solo dopo l'ultimo giorno (end_date).
+    .or(`end_date.is.null,end_date.lt.${today}`);
   const day = await db.from('days').select('top').eq('user_id', userId).eq('date', tomorrow).maybeSingle();
   if (late.error) throw late.error;
   if (day.error) throw day.error;
