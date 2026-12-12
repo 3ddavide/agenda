@@ -54,6 +54,12 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - **Pannelli** (`sheetView`, `panelBody`, `panelSub`): si fermano sotto il selettore, che
   resta visibile; si chiudono con ✕, tocco fuori, Esc, trascinando in giù; cambiare livello
   li chiude. Animazioni spente con "Riduci movimento".
+- **Computer** (`deskView`, da 1200 px di larghezza, `matchMedia` in `DESK`): Giorno, Settimana e
+  Mese affiancati in tre colonne (ognuna larga circa come un iPhone, stessi widget), intestazione unica
+  con ⋯ e +, titolo per colonna con frecce ‹ › e "oggi"; niente selettore. Pannelli come cassetto
+  laterale da destra (niente trascinamento; Esc anche fuori dalla pagina). Sotto 720 px di altezza
+  la pagina scorre e i widget restano interi. Installabile come app (Edge/Chrome) grazie a
+  `manifest.webmanifest` + `icon-192.png`/`icon-512.png`.
 - **Impostazioni (⋯):** tema Automatico / Chiaro / Scuro (localStorage `agenda-tema`, imposta
   `data-theme` su `<html>`), promemoria (attiva / notifica di prova), backup, esci, versione.
 
@@ -125,6 +131,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - Prima di pubblicare un cambio d'interfaccia, verifica che i tre livelli stiano in una
   schermata a 390 × 844 e 375 × 812, in chiaro e in scuro (anteprima in `_prova/`), **anche
   simulando i margini dell'iPhone** (padding di `.shell` + 47/34 px e + 50/34 px): nel browser sono zero.
+  Per il computer controlla anche 1920 × 1000, 1440 × 860, 1280 × 760 e 1366 × 650 (scorre, niente tagli).
 
 ## Idee per il futuro (agenti)
 
