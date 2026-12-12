@@ -378,13 +378,33 @@ function shellHead(v) {
     mese: [String(mf.getFullYear()), cap(MM[mf.getMonth()])],
   }[v];
   const seg = [['oggi', 'Giorno', `${GS[now.getDay()].toLowerCase()} ${now.getDate()}`], ['settimana', 'Settimana', weekRange(wm)], ['mese', 'Mese', MM[mf.getMonth()]]];
-  // Settimana e Mese: frecce per spostarsi e "oggi" per tornare al periodo attuale.
-  const nav = { settimana: ['wk', weekOff, 'Settimana'], mese: ['mo', monthOff, 'Mese'] }[v];
-  const kick = nav ? `<button class="kn" data-act="${nav[0]}" data-v="-1" aria-label="${nav[2]} precedente">${svg('left')}</button><span>${esc(head[0])}</span><button class="kn" data-act="${nav[0]}" data-v="1" aria-label="${nav[2]} successiva">${svg('right')}</button>${nav[1] ? `<button class="kn txt" data-act="${nav[0]}0">oggi</button>` : ''}` : esc(head[0]);
-  return `<header class="hd"><div class="tx"><p class="kick">${kick}</p><h1>${esc(head[1])}</h1></div>
-    <button class="rbtn glass" data-act="menu" aria-label="Impostazioni, backup e promemoria">${svg('more')}${pushState === 'off' ? '<span class="pip"></span>' : ''}</button>
-    <button class="rbtn glass" data-act="add" aria-label="Aggiungi attività">${svg('plus')}</button></header>
+  return `<header class="hd"><div class="tx"><p class="kick">${navKick(v, head[0])}</p><h1>${esc(head[1])}</h1></div>${headButtons()}</header>
   <nav class="seg glass" aria-label="Livelli">${seg.map(([k, l, s]) => `<a href="#${k}"${k === v ? ' aria-current="page"' : ''}>${l}<small>${esc(s)}</small></a>`).join('')}</nav>`;
+}
+// Settimana e Mese: frecce per spostarsi e "oggi" per tornare al periodo attuale.
+function navKick(v, text) {
+  const nav = { settimana: ['wk', weekOff, 'Settimana'], mese: ['mo', monthOff, 'Mese'] }[v];
+  if (!nav) return esc(text);
+  return `<button class="kn" data-act="${nav[0]}" data-v="-1" aria-label="${nav[2]} precedente">${svg('left')}</button><span>${esc(text)}</span><button class="kn" data-act="${nav[0]}" data-v="1" aria-label="${nav[2]} successiva">${svg('right')}</button>${nav[1] ? `<button class="kn txt" data-act="${nav[0]}0">oggi</button>` : ''}`;
+}
+const headButtons = () => `<button class="rbtn glass" data-act="menu" aria-label="Impostazioni, backup e promemoria">${svg('more')}${pushState === 'off' ? '<span class="pip"></span>' : ''}</button>
+    <button class="rbtn glass" data-act="add" aria-label="Aggiungi attività">${svg('plus')}</button>`;
+
+// ---------- Computer (schermo largo): Giorno, Settimana e Mese affiancati ----------
+const DESK = matchMedia('(min-width: 1200px)');
+const isDesk = () => DESK.matches;
+DESK.addEventListener?.('change', () => { sheet = null; render(true); });
+function deskView() {
+  const now = new Date(), wm = addD(monday(now), weekOff * 7), mf = new Date(now.getFullYear(), now.getMonth() + monthOff, 1);
+  const cols = [
+    ['oggi', 'Giorno', `${GS[now.getDay()].toLowerCase()} ${now.getDate()}`],
+    ['settimana', 'Settimana', `settimana ${isoWeek(wm)} · ${weekRange(wm)}`],
+    ['mese', 'Mese', `${cap(MM[mf.getMonth()])} ${mf.getFullYear()}`],
+  ];
+  return `<div class="shell desk"><header class="hd"><div class="tx"><p class="kick">${MM[now.getMonth()]} · settimana ${isoWeek(now)}</p>
+    <h1>${GG[now.getDay()]} ${now.getDate()} ${MM[now.getMonth()]}</h1></div>${headButtons()}</header>
+    <div class="cols">${cols.map(([v, title, sub]) => `<div class="col"><div class="colh"><b>${title}</b><span class="kick">${navKick(v, sub)}</span></div>
+      <section class="board ${v}" aria-label="${title}">${VIEWS[v]()}</section></div>`).join('')}</div></div>`;
 }
 
 // ---------- Livello Giorno ----------
@@ -729,7 +749,8 @@ function openSheet(s) { sheet = s; sheetAnim = true; render(true); }
 function closeSheet() {
   const ov = app.querySelector('.ov'), sh = ov && ov.querySelector('.sheet');
   if (!sh || matchMedia('(prefers-reduced-motion: reduce)').matches) { sheet = null; render(true); return; }
-  ov.classList.add('leaving'); sh.style.transition = 'transform .22s ease-in'; sh.style.transform = 'translateY(105%)';
+  // Sul computer il pannello è laterale ed esce verso destra.
+  ov.classList.add('leaving'); sh.style.transition = 'transform .22s ease-in'; sh.style.transform = isDesk() ? 'translateX(105%)' : 'translateY(105%)';
   setTimeout(() => { if (ov.isConnected) { sheet = null; render(true); } }, 220);
 }
 // Il pannello si apre sotto il selettore dei livelli, che resta visibile.
@@ -797,7 +818,7 @@ function render(force) {
   document.body.classList.toggle('out', !user);
   if (!user) { app.innerHTML = viewLogin(); return; }
   const v = cur();
-  app.innerHTML = `<div class="shell">${shellHead(v)}<section class="board ${NEW_LAYOUT[v] ? v : 'legacy'}">${VIEWS[v]()}</section></div>` + sheetView();
+  app.innerHTML = (isDesk() ? deskView() : `<div class="shell">${shellHead(v)}<section class="board ${NEW_LAYOUT[v] ? v : 'legacy'}">${VIEWS[v]()}</section></div>`) + sheetView();
   sheetAnim = false;
 }
 
@@ -853,9 +874,12 @@ app.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset.act === 'open' && e.target.tagName === 'DIV') { e.preventDefault(); e.target.click(); }
   if (e.key === 'Escape' && sheet) closeSheet();
 });
+// Esc chiude il pannello anche quando non è selezionato niente della pagina (sul computer).
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheet && !app.contains(e.target)) closeSheet(); });
 // Trascinare il pannello in giù (dalla maniglia o dall'intestazione) lo chiude.
 let drag = null;
 app.addEventListener('pointerdown', e => {
+  if (isDesk()) return;   // sul computer il pannello laterale non si trascina
   const h = e.target.closest('.grab, .shh'); if (!h || e.target.closest('button')) return;
   const sh = h.closest('.sheet'); if (!sh) return;
   drag = { sh, y: e.clientY, dy: 0, t: Date.now() }; sh.style.transition = 'none';
