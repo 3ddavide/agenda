@@ -13,7 +13,8 @@ non dare per scontato che conosca la programmazione e spiega cosa stai per fare 
   si modifica solo questo file.**
 - `supabase/schema.sql`: tabelle `days`, `tasks`, `goals` con Row Level Security
   (ogni utente vede solo le proprie righe).
-- `icon.png`: icona per la schermata Home dell'iPhone.
+- `icon.png` (180 px, schermata Home dell'iPhone), `icon-192.png` e `icon-512.png` (installazione come app
+  sul computer con Edge o Chrome, anche "maskable"): stesso disegno, blu `#2347D6` con spunta bianca.
 - `manifest.webmanifest` (display standalone, percorsi relativi `./`) e `sw.js` (service worker:
   mostra le notifiche push e apre l'app al tocco; volutamente SENZA cache, così ogni push su
   GitHub arriva subito).
