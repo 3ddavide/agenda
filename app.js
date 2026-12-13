@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-13.6';
+const VERSION = '2026-12-13.7';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -984,31 +984,66 @@ app.addEventListener('pointercancel', endDrag);
 // Sul calendario: mese precedente / successivo. Altrove (solo telefono): livello Giorno / Settimana / Mese.
 // La striscia segue il dito; al rilascio va avanti se il gesto è lungo (1/4 di larghezza) o veloce, altrimenti torna.
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)');
-const SLIDE_MS = 320;
-let sw = null, swJust = 0;
-function slideTo(trk, pct, done) {
-  const ms = REDUCE.matches ? 0 : SLIDE_MS;
-  trk.style.transition = ms ? `transform ${ms}ms cubic-bezier(.22,.8,.3,1)` : 'none';
+const SLIDE_MS = 320, EASE = 'cubic-bezier(.22,.8,.3,1)';
+let sw = null, swJust = 0, quietHash = false;
+// Durata dell'animazione finale: segue la spinta del dito (un lancio veloce finisce prima).
+// La curva parte circa 3,6 volte più veloce della sua media, da cui il fattore.
+function slideMs(px, v) {
+  if (REDUCE.matches) return 0;
+  if (!v || Math.abs(v) < 0.2) return SLIDE_MS;
+  return Math.round(Math.max(180, Math.min(420, 3.6 * Math.abs(px) / Math.abs(v))));
+}
+function slideTo(trk, pct, done, ms = REDUCE.matches ? 0 : SLIDE_MS) {
+  trk.style.transition = ms ? `transform ${ms}ms ${EASE}` : 'none';
   trk.style.transform = `translateX(${pct}%)`;
   setTimeout(done, ms);
 }
-function segTo(pos, animate) {
+function segTo(pos, ms) {
   const ind = document.querySelector('.seg .ind'); if (!ind) return;
-  ind.style.transition = animate && !REDUCE.matches ? `transform ${SLIDE_MS}ms cubic-bezier(.22,.8,.3,1)` : 'none';
+  ind.style.transition = ms ? `transform ${ms}ms ${EASE}` : 'none';
   ind.style.setProperty('--i', pos);
 }
-function goLevel(to) {
-  to = Math.max(0, Math.min(LEVELS.length - 1, to));
-  const trk = document.querySelector('.pager > .trk'), same = LEVELS[to] === cur();
-  if (!trk) { if (!same) location.hash = LEVELS[to]; return; }
-  segTo(to, true);
-  slideTo(trk, -to * 100, () => { if (!same) location.hash = LEVELS[to]; });
+// Dopo un cambio di livello o di mese non si ridisegna tutto (darebbe uno scatto alla fine):
+// si rifanno solo intestazione e selettore e, per il mese, la sola pagina del Mese.
+function swapHead() {
+  const sh = document.querySelector('.shell:not(.desk)'); if (!sh) return false;
+  const tmp = document.createElement('div'); tmp.innerHTML = shellHead(cur());
+  sh.querySelector('.hd').replaceWith(tmp.querySelector('.hd'));
+  sh.querySelector('.seg').replaceWith(tmp.querySelector('.seg'));
+  return true;
 }
-function goMonth(dir) {
+function lightLevel() {
+  const v = cur(), pg = document.querySelector('.pager');
+  if (!pg || !swapHead()) return render(true);
+  for (const b of pg.querySelectorAll('.board')) {
+    const on = b.classList.contains(v);
+    b.inert = !on;
+    if (on) b.removeAttribute('aria-hidden'); else b.setAttribute('aria-hidden', 'true');
+  }
+}
+function goLevel(to, ms) {
+  to = Math.max(0, Math.min(LEVELS.length - 1, to));
+  const pg = document.querySelector('.pager'), trk = pg && pg.querySelector(':scope > .trk'), same = LEVELS[to] === cur();
+  if (!trk) { if (!same) location.hash = LEVELS[to]; return; }
+  if (ms === undefined) ms = REDUCE.matches ? 0 : SLIDE_MS;
+  pg.classList.add('moving');
+  segTo(to, ms);
+  slideTo(trk, -to * 100, () => {
+    pg.classList.remove('moving');
+    if (!same) { quietHash = !sheet; location.hash = LEVELS[to]; }
+  }, ms);
+}
+function goMonth(dir, ms) {
   const trk = document.querySelector('.calpager > .trk');
-  const done = () => { if (dir) { monthOff += dir; selDay = null; } render(true); };
+  const done = () => {
+    if (dir) { monthOff += dir; selDay = null; }
+    const b = !isDesk() && !sheet && document.querySelector('.pager .board.mese');
+    if (b && dir) { b.innerHTML = viewMese(); swapHead(); }
+    else if (dir || !b) render(true);
+  };
   if (!trk) return done();
-  slideTo(trk, -100 - dir * 100, done);
+  if (ms === undefined) ms = REDUCE.matches ? 0 : SLIDE_MS;
+  slideTo(trk, -100 - dir * 100, done, ms);
 }
 app.addEventListener('pointerdown', e => {
   if (sheet || sw || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -1025,6 +1060,7 @@ app.addEventListener('pointermove', e => {
     sw.on = true; sw.x = e.clientX; sw.w = sw.box.clientWidth || 1;
     sw.base = sw.cal ? -100 : -LEVELS.indexOf(cur()) * 100;
     sw.trk.style.transition = 'none';
+    if (!sw.cal) sw.box.classList.add('moving');   // niente sfocatura mentre si muove
     try { sw.box.setPointerCapture(e.pointerId); } catch (x) {}
     return;
   }
@@ -1032,7 +1068,7 @@ app.addEventListener('pointermove', e => {
   if (!sw.cal) {   // ai bordi (prima di Giorno, dopo Mese) la striscia fa resistenza
     const i = LEVELS.indexOf(cur());
     if ((i === 0 && d > 0) || (i === LEVELS.length - 1 && d < 0)) d *= 0.3;
-    segTo(i - d / sw.w, false);
+    segTo(i - d / sw.w, 0);
   }
   sw.dx = d;
   sw.pts.push([e.timeStamp, e.clientX]); if (sw.pts.length > 5) sw.pts.shift();
@@ -1049,8 +1085,12 @@ function swEnd(e, cancel) {
     if (s.dx < -s.w / 4 || (s.dx < -30 && v < -0.35)) dir = 1;
     else if (s.dx > s.w / 4 || (s.dx > 30 && v > 0.35)) dir = -1;
   }
-  if (s.cal) goMonth(dir);
-  else goLevel(LEVELS.indexOf(cur()) + dir);
+  // Distanza che resta da percorrere (in px) per calcolare la durata in base alla spinta.
+  if (s.cal) goMonth(dir, slideMs(-dir * s.w - s.dx, dir ? v : 0));
+  else {
+    const i = LEVELS.indexOf(cur()), to = Math.max(0, Math.min(LEVELS.length - 1, i + dir));
+    goLevel(to, slideMs((i - to) * s.w - s.dx, to !== i ? v : 0));
+  }
 }
 app.addEventListener('pointerup', e => swEnd(e, false));
 app.addEventListener('pointercancel', e => swEnd(e, true));
@@ -1089,7 +1129,10 @@ app.addEventListener('submit', async e => {
   flash('Aggiunto');
 });
 tundo.addEventListener('click', () => { if (lastDel) { put(lastDel[0], lastDel[1], lastDel[2]); lastDel = null; toast.classList.remove('show'); } });
-window.addEventListener('hashchange', () => { sheet = null; render(true); });   // cambiare livello chiude il pannello
+window.addEventListener('hashchange', () => {   // cambiare livello chiude il pannello
+  if (quietHash) { quietHash = false; lightLevel(); return; }   // la striscia è già al posto giusto
+  sheet = null; render(true);
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && user) loadAll(); });
 
 // ---------- Avvio ----------

@@ -44,6 +44,9 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   se il gesto supera 1/4 di larghezza o è veloce (`swEnd` → `goLevel`), altrimenti torna. Nel Calendario lo
   stesso gesto cambia mese (`calGrid` disegna mese precedente, attuale e successivo; `goMonth`, usato anche
   dalle frecce ‹ ›). Gesto verticale = scorrimento normale. Con "Riduci movimento" niente animazioni.
+  Fluidità su iPhone: durante il movimento la striscia ha la classe `.moving` (niente `backdrop-filter`,
+  colore `--glass-move` quasi uguale al vetro); la durata finale segue la spinta (`slideMs`); a fine gesto
+  NON si ridisegna tutto (`lightLevel`/`swapHead` per il livello, solo la pagina Mese per il mese).
 - **Griglia a 2 colonne** (`.board.<livello>` con `grid-template-areas` in `index.html`):
   piccolo 1×1, largo 2×1, alto 1×2, grande 2×2 (solo il Calendario).
 - **Giorno** (`viewGiorno`): Abitudini (largo, cerchi spuntabili dal widget, 5 per riga; con più di 5
