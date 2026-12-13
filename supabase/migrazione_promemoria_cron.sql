@@ -36,7 +36,7 @@ where jobname in ('promemoria-1930-utc', 'promemoria-2030-utc');
 -- 19:30 UTC = 21:30 in Italia con l'ora legale (estate).
 select cron.schedule('promemoria-1930-utc', '30 19 * * *', $job$
   select net.http_post(
-    url := 'https://mpzyrywlzsacjnnlhxed.supabase.co/functions/v1/promemoria',
+    url := 'https://kbjpwwixfbmvfhlckmcw.supabase.co/functions/v1/promemoria',
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', public.promemoria_secret()),
     body := '{"mode":"cron"}'::jsonb
   );
@@ -45,7 +45,7 @@ $job$);
 -- 20:30 UTC = 21:30 in Italia con l'ora solare (inverno).
 select cron.schedule('promemoria-2030-utc', '30 20 * * *', $job$
   select net.http_post(
-    url := 'https://mpzyrywlzsacjnnlhxed.supabase.co/functions/v1/promemoria',
+    url := 'https://kbjpwwixfbmvfhlckmcw.supabase.co/functions/v1/promemoria',
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', public.promemoria_secret()),
     body := '{"mode":"cron"}'::jsonb
   );

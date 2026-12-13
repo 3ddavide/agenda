@@ -48,6 +48,10 @@ alter table public.days  enable row level security;
 alter table public.tasks enable row level security;
 alter table public.goals enable row level security;
 
+-- Permessi: questo tipo di progetto NON li dà da solo alle tabelle nuove. Senza, l'app non
+-- legge né salva nulla (le regole qui sotto limitano comunque ognuno alle proprie righe).
+grant select, insert, update, delete on table public.days, public.tasks, public.goals to authenticated;
+
 drop policy if exists "solo i miei giorni" on public.days;
 create policy "solo i miei giorni" on public.days
   for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());

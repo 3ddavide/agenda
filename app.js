@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-13.4';
+const VERSION = '2026-12-13.5';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -80,10 +80,15 @@ function mergeDay(a, b) {
 }
 async function recoverLocal(srv) {
   if (localStorage.getItem(RECOVER)) return;
+  // Si parte dalla copia salvata nel dispositivo (dopo un nuovo accesso S è ancora vuoto), più le modifiche in memoria.
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(CACHE) || '{}') || {}; } catch (e) {}
+  const L = {};
+  for (const k of ['days', 'tasks', 'goals']) L[k] = { ...(saved[k] || {}), ...S[k] };
   const up = { days: [], tasks: [], goals: [] };
-  for (const [id, v] of Object.entries(S.tasks)) if (!srv.tasks[id]) { srv.tasks[id] = v; up.tasks.push(toRow('tasks', id, v)); }
-  for (const [id, v] of Object.entries(S.goals)) if (!srv.goals[id]) { srv.goals[id] = v; up.goals.push(toRow('goals', id, v)); }
-  for (const [ds, v] of Object.entries(S.days)) {
+  for (const [id, v] of Object.entries(L.tasks)) if (!srv.tasks[id]) { srv.tasks[id] = v; up.tasks.push(toRow('tasks', id, v)); }
+  for (const [id, v] of Object.entries(L.goals)) if (!srv.goals[id]) { srv.goals[id] = v; up.goals.push(toRow('goals', id, v)); }
+  for (const [ds, v] of Object.entries(L.days)) {
     const m = srv.days[ds] ? mergeDay(srv.days[ds], v) : v;
     if (JSON.stringify(m) !== JSON.stringify(srv.days[ds])) { srv.days[ds] = m; up.days.push(toRow('days', ds, m)); }
   }

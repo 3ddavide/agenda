@@ -5,8 +5,8 @@
 // 2) Tutto il resto è la tua settimana tipo: modificalo qui (o chiedi a Claude Code).
 
 window.AGENDA_CONFIG = {
-  supabaseUrl: "https://mpzyrywlzsacjnnlhxed.supabase.co",
-  supabaseAnonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1wenlyeXdsenNhY2pubmxoeGVkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUxODA2MjAsImV4cCI6MjExMDc1NjYyMH0.aVOkHXrcb0DMSEQ30djPHNi2tmrKDamjdhlCZMAXytA",
+  supabaseUrl: "https://kbjpwwixfbmvfhlckmcw.supabase.co",
+  supabaseAnonKey: "sb_publishable_uPNmDvuJjbcrtIFifZptvg_ipxTRtGA",
 
   // Chiave PUBBLICA VAPID per le notifiche push (la privata sta solo nei segreti di Supabase).
   vapidPublicKey: "BCVC2YpGYYc9tWnt7jNQ5hNTSA0Mez_7SkEFkDVx6cVvQUPicR9aSnTSbqL9IQBSnkMM6cRD6NMZiGGwJCHiYCg",
