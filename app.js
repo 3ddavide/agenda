@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-13.1';
+const VERSION = '2026-12-13.2';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -644,7 +644,7 @@ function monthInfo() {
   return { first, mk, dim, days: [...Array(dim)].map((_, i) => new Date(first.getFullYear(), first.getMonth(), i + 1)) };
 }
 // Segni sotto il numero nel calendario: lineette (scadenze aperte) poi pallini, al massimo MAX_MARKS e "+".
-// Impegni su più giorni nel calendario: una barra continua dal primo all'ultimo giorno.
+// Impegni su più giorni nel calendario: una lineetta in ogni giorno, dal primo all'ultimo.
 // Ogni impegno ha una "corsia" fissa (al massimo MAX_LANES barre una sopra l'altra).
 const MAX_LANES = 2;
 function spanLanes(from, to) {
@@ -659,11 +659,11 @@ function spanLanes(from, to) {
   }
   return out;
 }
-// Pezzo di barra di un giorno: arrotondato al primo (s) e all'ultimo (e) giorno dell'impegno.
+// Lineetta arrotondata dentro la casella di ogni giorno dell'impegno (sempre nella stessa corsia).
 const spanBars = (here, ds) => {
   const shown = here.filter(s => s.lane < MAX_LANES);
   return shown.length ? `<span class="spans" aria-hidden="true">${shown.map(s =>
-    `<i class="sp l${s.lane}${ds === s.t.date ? ' s' : ''}${ds === lastDay(s.t) ? ' e' : ''}${s.t.done ? ' dn' : ''}"></i>`).join('')}</span>` : '';
+    `<i class="sp l${s.lane}${s.t.done ? ' dn' : ''}"></i>`).join('')}</span>` : '';
 };
 const MAX_MARKS = 4;
 const dayMarks = (n, nd) => `<span class="marks" aria-hidden="true">${[...Array(Math.min(n, MAX_MARKS))].map((_, i) => `<i class="mk${i < nd ? ' dd' : ''}"></i>`).join('')}${n > MAX_MARKS ? '<b>+</b>' : ''}</span>`;
