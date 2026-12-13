@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-13.2';
+const VERSION = '2026-12-13.3';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -660,11 +660,11 @@ function spanLanes(from, to) {
   return out;
 }
 // Lineetta arrotondata dentro la casella di ogni giorno dell'impegno (sempre nella stessa corsia).
-const spanBars = (here, ds) => {
-  const shown = here.filter(s => s.lane < MAX_LANES);
-  return shown.length ? `<span class="spans" aria-hidden="true">${shown.map(s =>
-    `<i class="sp l${s.lane}${s.t.done ? ' dn' : ''}"></i>`).join('')}</span>` : '';
-};
+// Le corsie sono sempre presenti (vuote = invisibili), così il numero resta alla stessa altezza in ogni casella.
+const spanBars = here => `<span class="spans" aria-hidden="true">${[...Array(MAX_LANES)].map((_, l) => {
+  const s = here.find(x => x.lane === l);
+  return `<i class="sp${s ? (s.t.done ? ' dn' : '') : ' no'}"></i>`;
+}).join('')}</span>`;
 const MAX_MARKS = 4;
 const dayMarks = (n, nd) => `<span class="marks" aria-hidden="true">${[...Array(Math.min(n, MAX_MARKS))].map((_, i) => `<i class="mk${i < nd ? ' dd' : ''}"></i>`).join('')}${n > MAX_MARKS ? '<b>+</b>' : ''}</span>`;
 // Per ogni abitudine: percentuale nel mese, giorni fatti e serie più lunga (solo fino a oggi).
@@ -715,7 +715,7 @@ function viewMese() {
     const here = spans.filter(s => onDay(s.t, ds));
     const label = `${d.getDate()} ${MM[d.getMonth()]}${list.length ? `, ${impegni(list.length)}` : ''}${nd ? `, ${nd === 1 ? '1 scadenza' : nd + ' scadenze'}` : ''}`
       + here.map(s => `, ${s.t.title} (giorno ${daysBetween(s.t.date, ds) + 1} di ${daysBetween(s.t.date, lastDay(s.t)) + 1})`).join('');
-    return `<button class="cc${inm ? '' : ' out'}${ds === today ? ' td' : ''}" style="--p:${p.toFixed(2)}" data-act="day" data-d="${ds}" aria-label="${esc(label)}">${d.getDate()}${dayMarks(list.length, nd)}${spanBars(here, ds)}</button>`;
+    return `<button class="cc${inm ? '' : ' out'}${ds === today ? ' td' : ''}" style="--p:${p.toFixed(2)}" data-act="day" data-d="${ds}" aria-label="${esc(label)}">${d.getDate()}${dayMarks(list.length, nd)}${spanBars(here)}</button>`;
   }).join('');
   const cal = `<div class="calw" style="--wk:${weeks}">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span class="wd2">${x}</span>`).join('')}${cells}</div>
     <p class="cleg small faint"><span>Più scuro = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
