@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-13.5';
+const VERSION = '2026-12-13.6';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -421,7 +421,7 @@ function shellHead(v) {
   }[v];
   const seg = [['oggi', 'Giorno', `${GS[now.getDay()].toLowerCase()} ${now.getDate()}`], ['settimana', 'Settimana', weekRange(wm)], ['mese', 'Mese', MM[mf.getMonth()]]];
   return `<header class="hd"><div class="tx"><p class="kick">${navKick(v, head[0])}</p><h1>${esc(head[1])}</h1></div>${headButtons()}</header>
-  <nav class="seg glass" aria-label="Livelli">${seg.map(([k, l, s]) => `<a href="#${k}"${k === v ? ' aria-current="page"' : ''}>${l}<small>${esc(s)}</small></a>`).join('')}</nav>`;
+  <nav class="seg glass" aria-label="Livelli"><i class="ind" aria-hidden="true" style="--i:${LEVELS.indexOf(v)}"></i>${seg.map(([k, l, s]) => `<a href="#${k}"${k === v ? ' aria-current="page"' : ''}>${l}<small>${esc(s)}</small></a>`).join('')}</nav>`;
 }
 // Settimana e Mese: frecce per spostarsi e "oggi" per tornare al periodo attuale.
 function navKick(v, text) {
@@ -452,8 +452,8 @@ function deskView() {
 // ---------- Livello Giorno ----------
 function viewGiorno() {
   const d = new Date(), ds = iso(d), day = S.days[ds] || {}, h = day.h || {}, n = countDay(ds);
-  // Abitudini (largo): cerchi spuntabili direttamente.
-  const habs = `<div class="habrow">${HAB.map(([k, l]) => `<button class="hc${h[k] ? ' on' : ''}${popKey === ds + k ? ' pop' : ''}" data-act="hab" data-d="${ds}" data-k="${esc(k)}" aria-pressed="${!!h[k]}" aria-label="${esc(l)}">
+  // Abitudini (largo): cerchi spuntabili direttamente, 5 per riga; con più abitudini il riquadro scorre in verticale.
+  const habs = `<div class="habrow${HAB.length > 5 ? ' many' : ''}">${HAB.map(([k, l]) => `<button class="hc${h[k] ? ' on' : ''}${popKey === ds + k ? ' pop' : ''}" data-act="hab" data-d="${ds}" data-k="${esc(k)}" aria-pressed="${!!h[k]}" aria-label="${esc(l)}">
     <span class="ring">${svg('check')}</span><span>${esc(shortHab(k, l))}</span></button>`).join('')}</div>`;
   // Agenda (alto): impegni in ordine di orario, linea "adesso", passati barrati.
   const nowMin = d.getHours() * 60 + d.getMinutes(), it = dayPlan(d), rows = [];
@@ -633,10 +633,10 @@ function trainingsOf(days) {
 }
 function viewSett() {
   const today = iso(new Date()), days = weekDays(), pct = pctOf(days);
-  // Abitudini: griglia pallini (prime 3 righe + "+N").
-  const rows = HAB.slice(0, 3), more = HAB.length - rows.length;
-  const hg = `<div class="hg"><span></span>${days.map(d => `<span class="hl1${iso(d) === today ? ' td' : ''}">${GS[d.getDay()].charAt(0)}</span>`).join('')}
-    ${rows.map(([k, l]) => `<span class="hn">${esc(shortHab(k, l))}</span>${days.map(d => { const ds = iso(d); return `<i class="pd2 ${ds > today ? 'fut' : S.days[ds]?.h?.[k] ? 'on' : ''}"></i>`; }).join('')}`).join('')}</div>`;
+  // Abitudini: griglia pallini con TUTTE le abitudini; la riga dei giorni resta ferma, le abitudini scorrono
+  // (si vedono 3 righe e mezza, così si capisce che sotto ce ne sono altre).
+  const hg = `<div class="hgw"><div class="hg hgh"><span></span>${days.map(d => `<span class="hl1${iso(d) === today ? ' td' : ''}">${GS[d.getDay()].charAt(0)}</span>`).join('')}</div>
+    <div class="hg hgb${HAB.length > 3 ? ' many' : ''}">${HAB.map(([k, l]) => `<span class="hn">${esc(shortHab(k, l))}</span>${days.map(d => { const ds = iso(d); return `<i class="pd2 ${ds > today ? 'fut' : S.days[ds]?.h?.[k] ? 'on' : ''}"></i>`; }).join('')}`).join('')}</div></div>`;
   // Giorni: impegno principale.
   const gi = `<ul class="gl">${days.map(d => { const ds = iso(d); return `<li class="${ds < today ? 'past' : ds === today ? 'td' : ''}"><b>${cap(DOW[d.getDay()])}</b><span>${esc(mainOf(d))}</span></li>`; }).join('')}</ul>`;
   // Allenamenti: fatti / previsti.
@@ -649,7 +649,7 @@ function viewSett() {
   // Review.
   const sun = new Date().getDay() === 0 && weekOff === 0;
   const rv = `<div class="pd"><p>${sun ? 'Oggi' : 'Domenica'}, 15 minuti.<br>Cosa ha funzionato e cosa no.</p><button class="pill${sun ? ' solid' : ''}" data-act="open" data-p="review">Apri</button></div>`;
-  return widget('a-hab', 'whab', 'habit', 'Abitudini', `<span class="meta">${more > 0 ? `<span class="faint">+${more} · </span>` : ''}${pct === null ? '—' : pct + '%'}</span>`, hg)
+  return widget('a-hab', 'whab', 'habit', 'Abitudini', `<span class="meta">${pct === null ? '—' : pct + '%'}</span>`, hg)
     + widget('a-gi', 'wdays', 'cal', 'Giorni', '', gi)
     + widget('a-al', 'wtrain', 'dumbbell', 'Allenamenti', '', al)
     + widget('a-pp', 'someday', 'inbox', 'Prima o poi', badge(sd.length), pp)
@@ -680,8 +680,8 @@ function reviewToggle(i) {
 }
 
 // ---------- Livello Mese ----------
-function monthInfo() {
-  const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() + monthOff, 1);
+function monthInfo(off = monthOff) {
+  const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() + off, 1);
   const mk = first.getFullYear() + '-' + pad(first.getMonth() + 1), dim = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   return { first, mk, dim, days: [...Array(dim)].map((_, i) => new Date(first.getFullYear(), first.getMonth(), i + 1)) };
 }
@@ -743,10 +743,12 @@ function fixedSummary() {
   for (const [name, ws] of Object.entries(by)) out.push([name, daysTxt(ws), [...ws].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(w => `${DOW[w]} ${plan(w).t}`).join(', ')]);
   return out;
 }
-function viewMese() {
-  const today = iso(new Date()), { first, mk, dim, days } = monthInfo();
+// Griglia di un mese (off = mesi da oggi). Nel widget ce ne sono tre affiancate (precedente, attuale,
+// successivo) così, trascinando col dito, il mese vicino entra mentre l'attuale esce.
+function calGrid(off, hidden) {
+  const today = iso(new Date()), { first, dim } = monthInfo(off);
   const start = monday(first), weeks = Math.ceil((((first.getDay() + 6) % 7) + dim) / 7);
-  const pct = pctOf(days), byDay = {};
+  const byDay = {};
   // Impegni di un giorno: pallini sotto il numero. Quelli su più giorni diventano barre (spanLanes).
   for (const t of Object.values(S.tasks)) if (t.date && lastDay(t) === t.date) (byDay[t.date] = byDay[t.date] || []).push(t);
   const spans = spanLanes(iso(start), iso(addD(start, weeks * 7 - 1)));
@@ -759,7 +761,11 @@ function viewMese() {
       + here.map(s => `, ${s.t.title} (giorno ${daysBetween(s.t.date, ds) + 1} di ${daysBetween(s.t.date, lastDay(s.t)) + 1})`).join('');
     return `<button class="cc${inm ? '' : ' out'}${ds === today ? ' td' : ''}" style="--p:${p.toFixed(2)}" data-act="day" data-d="${ds}" aria-label="${esc(label)}">${d.getDate()}${dayMarks(list.length, nd)}${spanBars(here)}</button>`;
   }).join('');
-  const cal = `<div class="calw" style="--wk:${weeks}">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span class="wd2">${x}</span>`).join('')}${cells}</div>
+  return `<div class="calw" style="--wk:${weeks}"${hidden ? ' inert aria-hidden="true"' : ''}>${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span class="wd2">${x}</span>`).join('')}${cells}</div>`;
+}
+function viewMese() {
+  const today = iso(new Date()), { mk, days } = monthInfo(), pct = pctOf(days);
+  const cal = `<div class="calpager"><div class="trk" style="transform:translateX(-100%)">${[-1, 0, 1].map(o => calGrid(monthOff + o, o !== 0)).join('')}</div></div>
     <p class="cleg small faint"><span>Più scuro = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
   // Scadenze.
   // Nel mese corrente anche le prossime scadenze in arrivo (es. all'inizio del mese dopo).
@@ -875,8 +881,15 @@ function viewLogin() {
 }
 
 const VIEWS = { oggi: viewGiorno, settimana: viewSett, mese: viewMese };
-const NEW_LAYOUT = { oggi: true, settimana: true, mese: true };   // livelli ridisegnati a widget
+const LEVELS = ['oggi', 'settimana', 'mese'], LEVEL_NAME = { oggi: 'Giorno', settimana: 'Settimana', mese: 'Mese' };
 function cur() { const h = location.hash.slice(1); return VIEWS[h] ? h : 'oggi'; }
+// Telefono: i tre livelli stanno affiancati in una striscia (.pager > .trk) che scorre col dito;
+// quelli non visibili sono "inert" (non si toccano e il lettore dello schermo li salta).
+function pagerView(v) {
+  const idx = LEVELS.indexOf(v);
+  return `<div class="pager"><div class="trk" style="transform:translateX(${-idx * 100}%)">${LEVELS.map(k =>
+    `<section class="board ${k}" aria-label="${LEVEL_NAME[k]}"${k === v ? '' : ' inert aria-hidden="true"'}>${VIEWS[k]()}</section>`).join('')}</div></div>`;
+}
 function render(force) {
   const a = document.activeElement;
   if (!force && a && app.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) { pending = true; return; }
@@ -884,13 +897,16 @@ function render(force) {
   document.body.classList.toggle('out', !user);
   if (!user) { app.innerHTML = viewLogin(); return; }
   const v = cur();
-  app.innerHTML = (isDesk() ? deskView() : `<div class="shell">${shellHead(v)}<section class="board ${NEW_LAYOUT[v] ? v : 'legacy'}">${VIEWS[v]()}</section></div>`) + sheetView();
+  app.innerHTML = (isDesk() ? deskView() : `<div class="shell">${shellHead(v)}${pagerView(v)}</div>`) + sheetView();
   sheetAnim = false;
 }
 
 // ---------- Eventi ----------
 app.addEventListener('focusout', () => setTimeout(() => { if (pending && !app.contains(document.activeElement)) render(); }, 0));
 app.addEventListener('click', async e => {
+  if (Date.now() - swJust < 400) { e.preventDefault(); return; }   // fine di un trascinamento: non è un tocco
+  const sa = e.target.closest('.seg a');
+  if (sa) { e.preventDefault(); goLevel(LEVELS.indexOf(sa.getAttribute('href').slice(1))); return; }
   const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT') return;
   const a = b.dataset.act, id = b.dataset.id;
   if (a === 'hab') { const ds = b.dataset.d, h = { ...(S.days[ds]?.h || {}) }; h[b.dataset.k] = !h[b.dataset.k]; popKey = h[b.dataset.k] ? ds + b.dataset.k : ''; setDay(ds, { h }); popKey = ''; }
@@ -919,7 +935,7 @@ app.addEventListener('click', async e => {
   else if (a === 'gdone' && S.goals[id]) put('goals', id, { ...S.goals[id], done: !S.goals[id].done });
   else if (a === 'gdel' && S.goals[id]) { lastDel = ['goals', id, S.goals[id]]; put('goals', id, null); flash('Obiettivo eliminato', true); }
   else if (a === 'wk') { weekOff += +b.dataset.v; render(true); }
-  else if (a === 'mo') { monthOff += +b.dataset.v; selDay = null; render(true); }
+  else if (a === 'mo') goMonth(+b.dataset.v);
   else if (a === 'sel') { selDay = b.dataset.d; render(true); }
   else if (a === 'swap') { signup = !signup; render(true); }
   else if (a === 'logout') { await sb.auth.signOut(); user = null; for (const k of ['days', 'tasks', 'goals']) S[k] = {}; try { localStorage.removeItem(CACHE); } catch (x) {} render(true); }
@@ -963,6 +979,81 @@ function endDrag() {
 }
 app.addEventListener('pointerup', endDrag);
 app.addEventListener('pointercancel', endDrag);
+
+// ---------- Scorrere col dito, stile iPhone ----------
+// Sul calendario: mese precedente / successivo. Altrove (solo telefono): livello Giorno / Settimana / Mese.
+// La striscia segue il dito; al rilascio va avanti se il gesto è lungo (1/4 di larghezza) o veloce, altrimenti torna.
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)');
+const SLIDE_MS = 320;
+let sw = null, swJust = 0;
+function slideTo(trk, pct, done) {
+  const ms = REDUCE.matches ? 0 : SLIDE_MS;
+  trk.style.transition = ms ? `transform ${ms}ms cubic-bezier(.22,.8,.3,1)` : 'none';
+  trk.style.transform = `translateX(${pct}%)`;
+  setTimeout(done, ms);
+}
+function segTo(pos, animate) {
+  const ind = document.querySelector('.seg .ind'); if (!ind) return;
+  ind.style.transition = animate && !REDUCE.matches ? `transform ${SLIDE_MS}ms cubic-bezier(.22,.8,.3,1)` : 'none';
+  ind.style.setProperty('--i', pos);
+}
+function goLevel(to) {
+  to = Math.max(0, Math.min(LEVELS.length - 1, to));
+  const trk = document.querySelector('.pager > .trk'), same = LEVELS[to] === cur();
+  if (!trk) { if (!same) location.hash = LEVELS[to]; return; }
+  segTo(to, true);
+  slideTo(trk, -to * 100, () => { if (!same) location.hash = LEVELS[to]; });
+}
+function goMonth(dir) {
+  const trk = document.querySelector('.calpager > .trk');
+  const done = () => { if (dir) { monthOff += dir; selDay = null; } render(true); };
+  if (!trk) return done();
+  slideTo(trk, -100 - dir * 100, done);
+}
+app.addEventListener('pointerdown', e => {
+  if (sheet || sw || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const cal = e.target.closest('.calpager'), pager = !cal && !isDesk() && e.target.closest('.pager');
+  const box = cal || pager; if (!box) return;
+  sw = { cal: !!cal, box, trk: box.querySelector(':scope > .trk'), id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false, pts: [] };
+});
+app.addEventListener('pointermove', e => {
+  if (!sw || e.pointerId !== sw.id) return;
+  const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+  if (!sw.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { sw = null; return; }   // gesto verticale: è uno scorrimento normale
+    if (Math.abs(dx) < 10) return;
+    sw.on = true; sw.x = e.clientX; sw.w = sw.box.clientWidth || 1;
+    sw.base = sw.cal ? -100 : -LEVELS.indexOf(cur()) * 100;
+    sw.trk.style.transition = 'none';
+    try { sw.box.setPointerCapture(e.pointerId); } catch (x) {}
+    return;
+  }
+  let d = e.clientX - sw.x;
+  if (!sw.cal) {   // ai bordi (prima di Giorno, dopo Mese) la striscia fa resistenza
+    const i = LEVELS.indexOf(cur());
+    if ((i === 0 && d > 0) || (i === LEVELS.length - 1 && d < 0)) d *= 0.3;
+    segTo(i - d / sw.w, false);
+  }
+  sw.dx = d;
+  sw.pts.push([e.timeStamp, e.clientX]); if (sw.pts.length > 5) sw.pts.shift();
+  sw.trk.style.transform = `translateX(calc(${sw.base}% + ${d}px))`;
+});
+function swEnd(e, cancel) {
+  if (!sw || e.pointerId !== sw.id) return;
+  const s = sw; sw = null;
+  if (!s.on) return;
+  swJust = Date.now();
+  const p = s.pts, v = p.length > 1 ? (p[p.length - 1][1] - p[0][1]) / Math.max(1, p[p.length - 1][0] - p[0][0]) : 0;   // px/ms
+  let dir = 0;
+  if (!cancel) {
+    if (s.dx < -s.w / 4 || (s.dx < -30 && v < -0.35)) dir = 1;
+    else if (s.dx > s.w / 4 || (s.dx > 30 && v > 0.35)) dir = -1;
+  }
+  if (s.cal) goMonth(dir);
+  else goLevel(LEVELS.indexOf(cur()) + dir);
+}
+app.addEventListener('pointerup', e => swEnd(e, false));
+app.addEventListener('pointercancel', e => swEnd(e, true));
 app.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, fd = new FormData(f);

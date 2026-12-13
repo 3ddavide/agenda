@@ -38,12 +38,20 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   pulsanti rotondi **⋯** (Impostazioni) e **+** (Aggiungi attività, da qualsiasi livello);
   sotto, il selettore **Giorno / Settimana / Mese** (route `#oggi`, `#settimana`, `#mese`) con
   la data di riferimento. In Settimana e Mese, frecce ‹ › e "oggi" accanto alla data.
+- **Scorrere col dito (stile iPhone)**: sul telefono i tre livelli stanno affiancati in una striscia
+  (`pagerView`: `.pager > .trk`, quelli non visibili sono `inert`); trascinando in orizzontale la striscia
+  segue il dito e la pillola del selettore (`.seg .ind`, `--i`) scorre insieme; al rilascio cambia livello
+  se il gesto supera 1/4 di larghezza o è veloce (`swEnd` → `goLevel`), altrimenti torna. Nel Calendario lo
+  stesso gesto cambia mese (`calGrid` disegna mese precedente, attuale e successivo; `goMonth`, usato anche
+  dalle frecce ‹ ›). Gesto verticale = scorrimento normale. Con "Riduci movimento" niente animazioni.
 - **Griglia a 2 colonne** (`.board.<livello>` con `grid-template-areas` in `index.html`):
   piccolo 1×1, largo 2×1, alto 1×2, grande 2×2 (solo il Calendario).
-- **Giorno** (`viewGiorno`): Abitudini (largo, cerchi spuntabili dal widget), Agenda (alto,
+- **Giorno** (`viewGiorno`): Abitudini (largo, cerchi spuntabili dal widget, 5 per riga; con più di 5
+  abitudini il riquadro scorre in verticale e la riga sotto si intravede), Agenda (alto,
   linea "adesso", passati barrati), Priorità (piccolo, spuntabili), In sospeso (piccolo,
   contatore), Prepara domani (largo basso, in evidenza dalle 19 finché le priorità non sono 3).
-- **Settimana** (`viewSett`): Abitudini (griglia pallini, prime 3 + "+N", percentuale),
+- **Settimana** (`viewSett`): Abitudini (griglia pallini con tutte le abitudini: riga dei giorni ferma,
+  righe che scorrono, se ne vedono 3 e mezza; percentuale),
   Giorni (alto, impegno principale per giorno: `mainOf`), Allenamenti (fatti/previsti da piano
   in config.js + abitudine `allen`), Prima o poi, Review della settimana (checklist; spunte
   salvate SOLO nel telefono in localStorage `agenda-review-<lunedì>`).

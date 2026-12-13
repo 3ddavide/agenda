@@ -76,11 +76,20 @@ ul{list-style:none;margin:0;padding:0}
 .rbtn{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;cursor:pointer;padding:0;position:relative}
 .rbtn svg{width:22px;height:22px}
 .rbtn .pip{position:absolute;top:9px;right:9px;width:8px;height:8px;border-radius:50%;background:var(--solid)}
-.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:5px;border-radius:22px}
-.seg a{min-height:50px;border-radius:17px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--mut);text-decoration:none;font-weight:700;font-size:16px;line-height:1.15}
+.seg{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:5px;border-radius:22px}
+/* Pillola chiara del livello attivo: scorre insieme al dito (--i = posizione, anche frazionaria) */
+.seg .ind{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 18px) / 3);border-radius:17px;background:var(--glass-hi);
+  box-shadow:0 4px 14px -6px rgba(0,0,0,.25),inset 0 1px 0 var(--gloss);transform:translateX(calc(var(--i) * (100% + 4px)));pointer-events:none}
+.seg a{position:relative;min-height:50px;border-radius:17px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--mut);text-decoration:none;font-weight:700;font-size:16px;line-height:1.15}
 .seg a small{font-weight:500;font-size:11.5px;color:var(--mut)}
-.seg a[aria-current=page]{background:var(--glass-hi);color:var(--ink);box-shadow:0 4px 14px -6px rgba(0,0,0,.25),inset 0 1px 0 var(--gloss)}
+.seg a[aria-current=page]{color:var(--ink)}
 .board{flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+/* Telefono: i tre livelli affiancati in una striscia che scorre col dito. Taglia solo ai lati,
+   e si allarga nel margine della pagina così le ombre dei widget non vengono tagliate. */
+.pager{flex:1;min-height:0;display:flex;margin:0 calc(-1 * (env(safe-area-inset-right) + 16px)) 0 calc(-1 * (env(safe-area-inset-left) + 16px));overflow:hidden;touch-action:pan-y}
+@supports (overflow:clip){.pager{overflow-x:clip;overflow-y:visible}}
+.trk{display:flex;width:100%;will-change:transform}
+.pager .board{flex:0 0 100%;box-sizing:border-box;padding:0 calc(env(safe-area-inset-right) + 16px) 0 calc(env(safe-area-inset-left) + 16px)}
 
 /* ---------- Widget ---------- */
 .w{position:relative;border-radius:24px;padding:13px 14px 12px;display:flex;flex-direction:column;min-height:0;overflow:hidden;cursor:pointer;text-align:left;
@@ -104,8 +113,13 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .a-hab{grid-area:hab}.a-ag{grid-area:ag}.a-pr{grid-area:pr}.a-so{grid-area:so}.a-pd{grid-area:pd}
 
 /* Abitudini: cerchi spuntabili */
-.habrow{flex:1;display:flex;justify-content:space-between;align-items:center;gap:4px}
-.hc{all:unset;box-sizing:border-box;flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;min-height:44px;padding:2px 0}
+.habrow{flex:1;min-height:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:100%;align-items:center;column-gap:4px;
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;scroll-snap-type:y proximity}
+.habrow::-webkit-scrollbar,.hgb::-webkit-scrollbar{display:none}
+/* Più di 5 abitudini: ogni riga è un po' più bassa del riquadro, così la riga sotto si intravede */
+.habrow.many{grid-auto-rows:80%}
+.habrow .hc{scroll-snap-align:start}
+.hc{all:unset;box-sizing:border-box;min-width:0;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;min-height:44px;padding:2px 0}
 .hc .ring{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--glass-hi);box-shadow:inset 0 0 0 1.5px var(--empty),0 2px 6px -2px rgba(0,0,0,.15);transition:background .2s,transform .2s}
 .hc.on .ring{background:var(--solid);box-shadow:0 4px 10px -3px rgba(0,0,0,.35)}
 .hc .ring svg{width:20px;height:20px;stroke:var(--onsolid);stroke-width:2.6;opacity:0;transform:scale(.4);transition:opacity .2s,transform .25s cubic-bezier(.3,1.6,.5,1)}
@@ -155,6 +169,11 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
   grid-template-areas:"hab hab" "gi al" "gi pp" "rv rv"}
 .board.settimana .a-hab{grid-area:hab}.a-gi{grid-area:gi}.a-al{grid-area:al}.a-pp{grid-area:pp}.a-rv{grid-area:rv}
 .hg{flex:1;display:grid;grid-template-columns:4.4em repeat(7,minmax(0,1fr));align-items:center;justify-items:center;row-gap:2px;font-size:11.5px}
+.hgw{flex:1;min-height:0;display:flex;flex-direction:column}
+.hg.hgh{flex:none;padding-bottom:3px}
+.hg.hgb{min-height:0;row-gap:0;grid-auto-rows:calc(100% / 3);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;scroll-snap-type:y proximity}
+.hg.hgb.many{grid-auto-rows:calc(100% / 3.5)}
+.hgb .hn{scroll-snap-align:start}
 .hg .hl1{color:var(--mut);font-weight:600;font-size:11px}
 .hg .hl1.td{color:var(--ink);font-weight:800}
 .hg .hn{justify-self:start;color:var(--mut);font-weight:500;white-space:nowrap}
@@ -186,6 +205,9 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .board.mese{grid-template-rows:minmax(0,1.15fr) minmax(0,1.15fr) minmax(0,.85fr) minmax(0,.85fr);
   grid-template-areas:"cal cal" "cal cal" "sc ob" "st fx"}
 .a-cal{grid-area:cal}.a-sc{grid-area:sc}.a-ob{grid-area:ob}.a-st{grid-area:st}.a-fx{grid-area:fx}
+.calpager{flex:1;min-height:0;display:flex;margin:0 -6px;overflow:hidden;touch-action:pan-y}
+@supports (overflow:clip){.calpager{overflow:clip}}
+.calpager .calw{flex:0 0 100%;box-sizing:border-box;padding:0 6px}
 .calw{flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:auto repeat(var(--wk),minmax(0,1fr));gap:4px}
 .wd2{text-align:center;font-size:11px;font-weight:600;color:var(--mut)}
 .cc{position:relative;border:0;border-radius:9px;padding:0;min-height:0;cursor:pointer;font:inherit;font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink);
@@ -241,6 +263,7 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
   .board.oggi,.board.settimana,.board.mese{grid-template-rows:auto;grid-auto-rows:minmax(150px,auto)}
   .board.oggi .a-hab{min-height:128px}.board .a-pd,.board .a-rv{min-height:96px}
   .board.mese .a-cal{min-height:330px}.board.settimana .a-gi{min-height:300px}
+  .pager{flex:none}.trk{align-items:flex-start}
 }
 @media (min-width:700px){.shell{padding-top:28px}}
 
@@ -405,8 +428,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-13.5"></script>
+<script src="config.js?v=2026-12-13.6"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-13.5"></script>
+<script src="app.js?v=2026-12-13.6"></script>
 </body>
 </html>
