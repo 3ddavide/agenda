@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-12.1';
+const VERSION = '2026-12-13.1';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -644,6 +644,27 @@ function monthInfo() {
   return { first, mk, dim, days: [...Array(dim)].map((_, i) => new Date(first.getFullYear(), first.getMonth(), i + 1)) };
 }
 // Segni sotto il numero nel calendario: lineette (scadenze aperte) poi pallini, al massimo MAX_MARKS e "+".
+// Impegni su più giorni nel calendario: una barra continua dal primo all'ultimo giorno.
+// Ogni impegno ha una "corsia" fissa (al massimo MAX_LANES barre una sopra l'altra).
+const MAX_LANES = 2;
+function spanLanes(from, to) {
+  const list = Object.entries(S.tasks).filter(([, t]) => t.date && lastDay(t) !== t.date && lastDay(t) >= from && t.date <= to)
+    .sort((a, b) => a[1].date.localeCompare(b[1].date) || lastDay(b[1]).localeCompare(lastDay(a[1])));
+  const laneEnd = [], out = [];
+  for (const [id, t] of list) {
+    let lane = laneEnd.findIndex(e => e < t.date);
+    if (lane < 0) lane = laneEnd.length;
+    laneEnd[lane] = lastDay(t);
+    out.push({ id, t, lane });
+  }
+  return out;
+}
+// Pezzo di barra di un giorno: arrotondato al primo (s) e all'ultimo (e) giorno dell'impegno.
+const spanBars = (here, ds) => {
+  const shown = here.filter(s => s.lane < MAX_LANES);
+  return shown.length ? `<span class="spans" aria-hidden="true">${shown.map(s =>
+    `<i class="sp l${s.lane}${ds === s.t.date ? ' s' : ''}${ds === lastDay(s.t) ? ' e' : ''}${s.t.done ? ' dn' : ''}"></i>`).join('')}</span>` : '';
+};
 const MAX_MARKS = 4;
 const dayMarks = (n, nd) => `<span class="marks" aria-hidden="true">${[...Array(Math.min(n, MAX_MARKS))].map((_, i) => `<i class="mk${i < nd ? ' dd' : ''}"></i>`).join('')}${n > MAX_MARKS ? '<b>+</b>' : ''}</span>`;
 // Per ogni abitudine: percentuale nel mese, giorni fatti e serie più lunga (solo fino a oggi).
@@ -684,17 +705,20 @@ function viewMese() {
   const today = iso(new Date()), { first, mk, dim, days } = monthInfo();
   const start = monday(first), weeks = Math.ceil((((first.getDay() + 6) % 7) + dim) / 7);
   const pct = pctOf(days), byDay = {};
-  // Un impegno su più giorni conta in ognuno dei suoi giorni (al massimo 62).
-  for (const t of Object.values(S.tasks)) if (t.date) for (let i = 0, n = Math.min(daysBetween(t.date, lastDay(t)), 61); i <= n; i++) { const k = iso(addD(parse(t.date), i)); (byDay[k] = byDay[k] || []).push(t); }
-  // Calendario: più scuro = più abitudini; oggi in nero; sotto il numero un segno per attività inserita.
+  // Impegni di un giorno: pallini sotto il numero. Quelli su più giorni diventano barre (spanLanes).
+  for (const t of Object.values(S.tasks)) if (t.date && lastDay(t) === t.date) (byDay[t.date] = byDay[t.date] || []).push(t);
+  const spans = spanLanes(iso(start), iso(addD(start, weeks * 7 - 1)));
+  // Calendario: più scuro = più abitudini; oggi in nero; segni e barre per le attività inserite.
   const cells = [...Array(weeks * 7)].map((_, i) => {
     const d = addD(start, i), ds = iso(d), inm = d.getMonth() === first.getMonth(), p = inm && ds <= today ? pctDay(ds) : 0;
     const list = inm ? byDay[ds] || [] : [], nd = list.filter(t => t.dl && !t.done).length;
-    const label = `${d.getDate()} ${MM[d.getMonth()]}${list.length ? `, ${impegni(list.length)}` : ''}${nd ? `, ${nd === 1 ? '1 scadenza' : nd + ' scadenze'}` : ''}`;
-    return `<button class="cc${inm ? '' : ' out'}${ds === today ? ' td' : ''}" style="--p:${p.toFixed(2)}" data-act="day" data-d="${ds}" aria-label="${label}">${d.getDate()}${dayMarks(list.length, nd)}</button>`;
+    const here = spans.filter(s => onDay(s.t, ds));
+    const label = `${d.getDate()} ${MM[d.getMonth()]}${list.length ? `, ${impegni(list.length)}` : ''}${nd ? `, ${nd === 1 ? '1 scadenza' : nd + ' scadenze'}` : ''}`
+      + here.map(s => `, ${s.t.title} (giorno ${daysBetween(s.t.date, ds) + 1} di ${daysBetween(s.t.date, lastDay(s.t)) + 1})`).join('');
+    return `<button class="cc${inm ? '' : ' out'}${ds === today ? ' td' : ''}" style="--p:${p.toFixed(2)}" data-act="day" data-d="${ds}" aria-label="${esc(label)}">${d.getDate()}${dayMarks(list.length, nd)}${spanBars(here, ds)}</button>`;
   }).join('');
   const cal = `<div class="calw" style="--wk:${weeks}">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span class="wd2">${x}</span>`).join('')}${cells}</div>
-    <p class="cleg small faint"><span>Più scuro = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span></p>`;
+    <p class="cleg small faint"><span>Più scuro = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
   // Scadenze.
   // Nel mese corrente anche le prossime scadenze in arrivo (es. all'inizio del mese dopo).
   const open = Object.entries(S.tasks).filter(([, t]) => t.dl && t.date && !t.done && (t.date.slice(0, 7) === mk || (monthOff === 0 && t.date >= today))).sort((a, b) => a[1].date.localeCompare(b[1].date));

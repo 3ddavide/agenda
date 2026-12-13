@@ -49,7 +49,8 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   salvate SOLO nel telefono in localStorage `agenda-review-<lunedì>`).
 - **Mese** (`viewMese`): Calendario 2×2 (sfondo più scuro = più abitudini, oggi nero, un
   segno per attività inserita (`dayMarks`: pallino = impegno, lineetta = scadenza aperta, max 4
-  e poi "+"; gli impegni fissi non contano), tocco = pannello del giorno), Scadenze (del mese + in arrivo), Obiettivi
+  e poi "+"; gli impegni fissi non contano; gli impegni su più giorni sono invece una barra continua
+  sul fondo delle caselle, `spanLanes`/`spanBars`, al massimo 2 corsie), tocco = pannello del giorno), Scadenze (del mese + in arrivo), Obiettivi
   (spuntabili), Statistiche (barre per abitudine), Impegni fissi (riassunto da config.js).
 - **Pannelli** (`sheetView`, `panelBody`, `panelSub`): si fermano sotto il selettore, che
   resta visibile; si chiudono con ✕, tocco fuori, Esc, trascinando in giù; cambiare livello
