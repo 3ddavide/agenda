@@ -95,6 +95,11 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - `goals`: obiettivi del mese con `month` ("AAAA-MM").
 - `push_subs` (chiave `endpoint`): iscrizioni alle notifiche push del telefono
   (`user_id`, `p256dh`, `auth`), con RLS come le altre tabelle.
+- Permessi: il progetto Supabase NON dà in automatico i permessi sulle tabelle nuove; servono i
+  `grant ... to authenticated` (`migrazione_permessi_tabelle.sql`, `migrazione_promemoria_permessi.sql`).
+  Senza, l'app lavora solo sulla copia locale (localStorage `agenda-cache-v1`) e i dispositivi non si parlano.
+  Recupero una tantum (`recoverLocal` in `loadAll`, segno `agenda-recupero-1`): al primo collegamento
+  riuscito carica online ciò che il dispositivo ha e il database no (giorni: abitudini unite).
 - Gli impegni fissi (università, laboratorio, allenamenti, pulizia camera) NON sono nel
   database: vengono calcolati da `config.js` ogni volta che si apre l'app.
 - Riorganizzazione (`dayPlan` in `app.js`), solo calcolata e mai salvata:

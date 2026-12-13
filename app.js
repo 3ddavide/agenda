@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-13.3';
+const VERSION = '2026-12-13.4';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -64,14 +64,51 @@ function put(col, id, val, quiet) {
 }
 function setDay(ds, patch, quiet) { put('days', ds, { ...(S.days[ds] || {}), ...patch }, quiet); }
 
+// Recupero (una volta per dispositivo): finché il database negava i permessi, ogni dispositivo
+// ha salvato solo nella propria memoria. Al primo collegamento riuscito, quello che c'è qui e
+// manca nel database viene caricato; per i giorni si uniscono le abitudini spuntate.
+const RECOVER = 'agenda-recupero-1';
+function mergeDay(a, b) {
+  const h = { ...(a.h || {}) };
+  for (const [k, v] of Object.entries(b.h || {})) if (v) h[k] = true;
+  const src = (b.top || []).some(x => x) ? b : a, r = { h };
+  if (src.top) r.top = src.top;
+  if (src.topd) r.topd = src.topd;
+  const fx = { ...(a.fx || {}), ...(b.fx || {}) };
+  if (Object.keys(fx).length) r.fx = fx;
+  return r;
+}
+async function recoverLocal(srv) {
+  if (localStorage.getItem(RECOVER)) return;
+  const up = { days: [], tasks: [], goals: [] };
+  for (const [id, v] of Object.entries(S.tasks)) if (!srv.tasks[id]) { srv.tasks[id] = v; up.tasks.push(toRow('tasks', id, v)); }
+  for (const [id, v] of Object.entries(S.goals)) if (!srv.goals[id]) { srv.goals[id] = v; up.goals.push(toRow('goals', id, v)); }
+  for (const [ds, v] of Object.entries(S.days)) {
+    const m = srv.days[ds] ? mergeDay(srv.days[ds], v) : v;
+    if (JSON.stringify(m) !== JSON.stringify(srv.days[ds])) { srv.days[ds] = m; up.days.push(toRow('days', ds, m)); }
+  }
+  try {
+    for (const col of ['days', 'tasks', 'goals']) if (up[col].length) {
+      const r = await sb.from(col).upsert(up[col], { onConflict: col === 'days' ? 'user_id,date' : 'id' });
+      if (r.error) throw r.error;
+    }
+    localStorage.setItem(RECOVER, new Date().toISOString());
+    const n = up.days.length + up.tasks.length + up.goals.length;
+    if (n) flash('Dati di questo dispositivo salvati online');
+  } catch (e) { console.error(e); flash('Recupero non riuscito: riprova più tardi'); }
+}
 async function loadAll() {
   const res = await Promise.all(['days', 'tasks', 'goals'].map(c => sb.from(c).select('*').limit(5000)));
   const bad = res.find(r => r.error);
   if (bad) { note.textContent = 'Non riesco a leggere i dati (' + bad.error.message + ').'; return; }
   const [d, t, g] = res.map(r => r.data);
-  S.days = Object.fromEntries(d.map(r => [r.date, { h: r.h || {}, ...(r.top ? { top: r.top } : {}), ...(r.topd ? { topd: r.topd } : {}), ...(r.fx ? { fx: r.fx } : {}) }]));
-  S.tasks = Object.fromEntries(t.map(r => [r.id, { title: r.title, date: r.date, time: r.time || '', end: r.end_time || '', endDate: r.end_date || '', area: r.area, dl: r.dl, done: r.done }]));
-  S.goals = Object.fromEntries(g.map(r => [r.id, { title: r.title, month: r.month, area: r.area, done: r.done }]));
+  const srv = {
+    days: Object.fromEntries(d.map(r => [r.date, { h: r.h || {}, ...(r.top ? { top: r.top } : {}), ...(r.topd ? { topd: r.topd } : {}), ...(r.fx ? { fx: r.fx } : {}) }])),
+    tasks: Object.fromEntries(t.map(r => [r.id, { title: r.title, date: r.date, time: r.time || '', end: r.end_time || '', endDate: r.end_date || '', area: r.area, dl: r.dl, done: r.done }])),
+    goals: Object.fromEntries(g.map(r => [r.id, { title: r.title, month: r.month, area: r.area, done: r.done }])),
+  };
+  await recoverLocal(srv);
+  Object.assign(S, srv);
   note.textContent = '';
   cacheSave();
   render();
