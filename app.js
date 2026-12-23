@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-13.7';
+const VERSION = '2026-12-23.1';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -128,6 +128,24 @@ async function saveSub(sub) {
   const r = await sb.from('push_subs').upsert({ endpoint: j.endpoint, user_id: user.id, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' });
   if (r.error) throw r.error;
 }
+// Rinnovo (una volta per dispositivo): il vecchio progetto Supabase, non più accessibile, conosce ancora
+// l'iscrizione di questo telefono e manda una seconda notifica alle 21:30. Con un'iscrizione nuova la
+// vecchia smette di valere, e resta solo la notifica del progetto attuale.
+const RENEW = 'agenda-push-rinnovo-1';
+const newSub = reg => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(C.vapidPublicKey) });
+async function renewSub(reg, sub) {
+  try { if (localStorage.getItem(RENEW)) return sub; } catch (e) { return sub; }
+  const old = sub.endpoint;
+  if (!(await sub.unsubscribe())) return sub;
+  localStorage.setItem(RENEW, new Date().toISOString());
+  const r = await sb.from('push_subs').delete().eq('endpoint', old);
+  if (r.error) console.error(r.error);   // non blocca: la funzione toglie da sola le iscrizioni scadute
+  try { return await newSub(reg); }
+  catch (e) {   // se il telefono pretende un tocco, si completa al primo tocco sull'app
+    app.addEventListener('click', () => { if (pushState !== 'on') pushOn(); }, { once: true });
+    throw e;
+  }
+}
 async function pushInit() {
   if (pushInit.started) return;
   pushInit.started = true;
@@ -136,7 +154,7 @@ async function pushInit() {
     const reg = await navigator.serviceWorker.register('sw.js');
     const sub = await reg.pushManager.getSubscription();
     if (Notification.permission === 'denied') pushState = 'denied';
-    else if (sub && Notification.permission === 'granted') { pushState = 'on'; await saveSub(sub); }
+    else if (sub && Notification.permission === 'granted') { const s = await renewSub(reg, sub); pushState = 'on'; await saveSub(s); }
     else pushState = 'off';
   } catch (e) { console.error(e); if (pushState === 'unknown') pushState = 'off'; }
   render();
@@ -146,7 +164,7 @@ async function pushOn() {
   if (perm !== 'granted') { pushState = perm === 'denied' ? 'denied' : 'off'; render(true); flash('Notifiche non consentite'); return; }
   try {
     const reg = await navigator.serviceWorker.ready;
-    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(C.vapidPublicKey) });
+    const sub = (await reg.pushManager.getSubscription()) || await newSub(reg);
     await saveSub(sub);
     pushState = 'on'; render(true); flash('Promemoria attivati: ogni sera alle 21:30');
   } catch (e) { console.error(e); flash('Attivazione non riuscita: ' + String((e && (e.message || e.name)) || e).slice(0, 90), false, 8000); }
@@ -215,10 +233,15 @@ function fixed(d) {
 }
 // Impegni su più giorni: da `date` a `endDate` (le scadenze restano di un giorno solo).
 const lastDay = t => (!t.dl && t.endDate && t.endDate > t.date) ? t.endDate : t.date;
+// Reminder (es. un compleanno): segnato sul giorno ma non è un impegno, quindi non occupa tempo e non va
+// mai "in sospeso". Si riconosce dall'id "rem-…" ed è salvato con done = true: così anche la notifica
+// serale, che conta le attività non fatte, lo ignora. Nessuna colonna in più nel database.
+const isRem = id => id.startsWith('rem-');
 const onDay = (t, ds) => !!t.date && t.date <= ds && ds <= lastDay(t);
 const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 function tasksOn(ds) {
   return Object.entries(S.tasks).filter(([, t]) => onDay(t, ds)).map(([id, t]) => {
+    if (isRem(id)) return { id, t: '', e: '', n: t.title, a: t.area || 'pers', rem: 1 };
     const x = { id, t: t.time || '', e: t.end || '', n: t.title, a: t.area || 'pers', done: !!t.done, dl: !!t.dl };
     const end = lastDay(t);
     if (end !== t.date) {
@@ -309,7 +332,7 @@ function dayPlan(d) {
   }
   // 3) Il rientro va calcolato per ultimo, quando gli altri orari sono definitivi.
   if (arrivo && rientro) fitReturn(rientro, arrivo, fx, busy);
-  return [...fx.filter(x => !x.gone), ...tasks].sort((a, b) => (a.t || '99').localeCompare(b.t || '99'));
+  return [...fx.filter(x => !x.gone), ...tasks].sort((a, b) => (b.rem || 0) - (a.rem || 0) || (a.t || '99').localeCompare(b.t || '99'));
 }
 const trainOf = d => dayPlan(d).find(x => x.train) || null;
 function countDay(ds) { const h = S.days[ds]?.h || {}; return HAB.filter(([k]) => h[k]).length; }
@@ -328,25 +351,28 @@ function agenda(d) {
   if (!it.length) return '<p class="empty">Niente in programma.</p>';
   // Passati (giorni prima di oggi, o già finiti oggi): barrati come nel widget.
   const ds = iso(d), now = new Date(), today = iso(now), nowMin = now.getHours() * 60 + now.getMinutes();
-  const isPast = x => ds < today || (ds === today && !!x.t && (x.re != null ? x.re : toMin(x.t)) <= nowMin);
-  const sub = x => x.why || (x.id ? [x.span, AREE[x.a]].filter(Boolean).join(' · ') : x.fx ? 'impegno fisso' : '');
+  const isPast = x => !x.rem && (ds < today || (ds === today && !!x.t && (x.re != null ? x.re : toMin(x.t)) <= nowMin));
+  const sub = x => x.rem ? 'Reminder' : x.why || (x.id ? [x.span, AREE[x.a]].filter(Boolean).join(' · ') : x.fx ? 'impegno fisso' : '');
   return '<ul class="ag">' + it.map(x => `<li class="${x.done ? 'done' : ''}${x.skip ? ' skip' : ''}${isPast(x) ? ' past' : ''}">
-    <span class="tm">${x.t ? esc(x.t) + (x.e ? '<small>' + esc(x.e) + '</small>' : '') : '—'}</span>
+    <span class="tm">${x.t ? esc(x.t) + (x.e ? '<small>' + esc(x.e) + '</small>' : '') : x.rem ? svg('star', 'i star') : '—'}</span>
     <span class="dot ${esc(x.a)}"></span>
     <span class="tt${x.fx ? ' fx' : ''}">${x.dl ? '<span class="dl">Scadenza · </span>' : ''}${x.id ? taskName(x.id, x.n) : `<span class="nm">${esc(x.n)}</span>`}${sub(x) ? '<small class="why">' + esc(sub(x)) + '</small>' : ''}</span>
-    ${x.id ? `<span class="acts"><button class="mini${x.done ? ' on' : ''}" data-act="done" data-id="${x.id}" aria-label="Segna come fatto">✓</button><button class="mini" data-act="del" data-id="${x.id}" aria-label="Elimina">×</button></span>`
+    ${x.id ? `<span class="acts">${x.rem ? '' : `<button class="mini${x.done ? ' on' : ''}" data-act="done" data-id="${x.id}" aria-label="Segna come fatto">✓</button>`}<button class="mini" data-act="del" data-id="${x.id}" aria-label="Elimina">×</button></span>`
       : x.k ? `<span class="acts"><button class="mini${x.ov ? ' ovr' : ''}" data-act="fx" data-d="${iso(d)}" data-k="${esc(x.k)}" aria-label="Opzioni per ${esc(x.n)}">⋯</button></span>` : '<span></span>'}
   </li>`).join('') + '</ul>';
 }
 const areaOpts = sel => Object.entries(AREE).map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${v}</option>`).join('');
+// Con "reminder" spuntato i campi che non servono (.norem) si nascondono da soli (vedi index.html).
+const remBox = on => `<label class="cb"><input type="checkbox" name="rem"${on ? ' checked' : ''}> È un reminder (es. compleanno): non occupa la giornata</label>`;
 function addForm(ds) {
   return `<form class="card" data-form="task"><h2>Aggiungi attività</h2>
   <input name="title" placeholder="Ripasso capitolo 4" required aria-label="Attività">
-  <div class="row"><input type="date" name="date" value="${ds}" aria-label="Giorno"><select name="area" aria-label="Area">${areaOpts('uni')}</select></div>
-  <div class="row"><label class="tl">Fino al<input type="date" name="enddate" min="${ds}" aria-label="Fino al (facoltativo, per impegni di più giorni)"></label></div>
-  <div class="row"><label class="tl">Dalle<input type="time" name="time" aria-label="Ora di inizio (facoltativa)"></label><label class="tl">alle<input type="time" name="end" aria-label="Ora di fine (facoltativa)"></label></div>
-  <label class="cb"><input type="checkbox" name="allday"> Tutto il giorno</label>
-  <label class="cb"><input type="checkbox" name="dl"> È una scadenza (esame, consegna)</label>
+  <div class="row"><input type="date" name="date" value="${ds}" aria-label="Giorno"><select class="norem" name="area" aria-label="Area">${areaOpts('uni')}</select></div>
+  ${remBox(false)}
+  <div class="row norem"><label class="tl">Fino al<input type="date" name="enddate" min="${ds}" aria-label="Fino al (facoltativo, per impegni di più giorni)"></label></div>
+  <div class="row norem"><label class="tl">Dalle<input type="time" name="time" aria-label="Ora di inizio (facoltativa)"></label><label class="tl">alle<input type="time" name="end" aria-label="Ora di fine (facoltativa)"></label></div>
+  <label class="cb norem"><input type="checkbox" name="allday"> Tutto il giorno</label>
+  <label class="cb norem"><input type="checkbox" name="dl"> È una scadenza (esame, consegna)</label>
   <button class="primary">Aggiungi</button></form>`;
 }
 
@@ -370,6 +396,7 @@ const ICON = {
   target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>',
   bars: '<path d="M6 20v-6M12 20V6M18 20v-9"/>',
   pin: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  star: '<path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',
   left: '<path d="m14.5 6-6 6 6 6"/>',
   right: '<path d="m9.5 6 6 6-6 6"/>',
 };
@@ -465,9 +492,9 @@ function viewGiorno() {
     rows.push({ ...x, past: !!(x.done || x.skip || end <= nowMin) });
   }
   if (!placed) rows.push(nowRow);
-  for (const x of it.filter(x => !x.t)) rows.push({ ...x, past: !!(x.done || x.skip) });
+  for (const x of it.filter(x => !x.t && !x.rem)) rows.push({ ...x, past: !!(x.done || x.skip) });
   const from = Math.max(0, rows.indexOf(nowRow) - 3);
-  const ag = `<ul class="agl">${rows.slice(from).map(x => x.now ? `<li class="now">${toHM(nowMin)}</li>`
+  const ag = `<ul class="agl">${it.filter(x => x.rem).map(x => `<li class="rem"><span class="t">${svg('star', 'i star')}</span><span class="n">${esc(x.n)}</span></li>`).join('')}${rows.slice(from).map(x => x.now ? `<li class="now">${toHM(nowMin)}</li>`
     : `<li class="${x.past ? 'past' : ''}"><span class="t">${x.t ? esc(x.t) : '—'}</span><span class="n">${esc(x.n)}</span></li>`).join('')}</ul>`;
   // Priorità (piccolo): spuntabili.
   const top = day.top || ['', '', ''], topd = day.topd || [false, false, false];
@@ -617,12 +644,13 @@ function pctOf(days) {
 }
 // Impegno principale di un giorno: un'attività tua, altrimenti un ricorrente, altrimenti l'allenamento.
 function mainOf(d) {
-  const it = dayPlan(d).filter(x => !x.skip && !x.uni);
+  const all = dayPlan(d), it = all.filter(x => !x.skip && !x.uni && !x.rem), rem = all.filter(x => x.rem).map(x => x.n).join(', ');
   const pick = it.find(x => x.id && !x.done) || it.find(x => x.fx && !x.train) || it.find(x => x.train) || it.find(x => x.id);
   const sun = d.getDay() === 0;
   // Nomi brevi per gli impegni fissi ("Laboratorio di urbanistica" → "Laboratorio", "Palestra (facoltativa)" → "Palestra").
   const name = !pick ? '' : pick.id ? pick.n : pick.train ? pick.n.replace(/\s*\(.*\)$/, '') : pick.n.split(' ')[0];
-  const txt = pick ? name + (pick.train && pick.t && !sun ? ' ' + pick.t : '') : UNI.days.includes(d.getDay()) ? 'Università' : '—';
+  const base = pick ? name + (pick.train && pick.t && !sun ? ' ' + pick.t : '') : UNI.days.includes(d.getDay()) ? 'Università' : '—';
+  const txt = !rem ? base : base === '—' ? rem : base + ' · ' + rem;   // il reminder si aggiunge, non sostituisce l'impegno
   return sun ? txt + ' · Review' : txt;
 }
 // Allenamenti della settimana: previsti dal piano (esclusi i saltati) e fatti secondo l'abitudine "allen".
@@ -708,7 +736,8 @@ const spanBars = here => `<span class="spans" aria-hidden="true">${[...Array(MAX
   return `<i class="sp${s ? (s.t.done ? ' dn' : '') : ' no'}"></i>`;
 }).join('')}</span>`;
 const MAX_MARKS = 4;
-const dayMarks = (n, nd) => `<span class="marks" aria-hidden="true">${[...Array(Math.min(n, MAX_MARKS))].map((_, i) => `<i class="mk${i < nd ? ' dd' : ''}"></i>`).join('')}${n > MAX_MARKS ? '<b>+</b>' : ''}</span>`;
+// Prima i reminder (cerchietto vuoto), poi le scadenze, poi gli impegni.
+const dayMarks = (n, nd, nr) => `<span class="marks" aria-hidden="true">${[...Array(Math.min(n, MAX_MARKS))].map((_, i) => `<i class="mk${i < nr ? ' rm' : i < nr + nd ? ' dd' : ''}"></i>`).join('')}${n > MAX_MARKS ? '<b>+</b>' : ''}</span>`;
 // Per ogni abitudine: percentuale nel mese, giorni fatti e serie più lunga (solo fino a oggi).
 function habitStats(days) {
   const today = iso(new Date()), past = days.filter(d => iso(d) <= today);
@@ -750,23 +779,24 @@ function calGrid(off, hidden) {
   const start = monday(first), weeks = Math.ceil((((first.getDay() + 6) % 7) + dim) / 7);
   const byDay = {};
   // Impegni di un giorno: pallini sotto il numero. Quelli su più giorni diventano barre (spanLanes).
-  for (const t of Object.values(S.tasks)) if (t.date && lastDay(t) === t.date) (byDay[t.date] = byDay[t.date] || []).push(t);
+  for (const [id, t] of Object.entries(S.tasks)) if (t.date && lastDay(t) === t.date) (byDay[t.date] = byDay[t.date] || []).push({ ...t, rem: isRem(id) });
   const spans = spanLanes(iso(start), iso(addD(start, weeks * 7 - 1)));
   // Calendario: più scuro = più abitudini; oggi in nero; segni e barre per le attività inserite.
   const cells = [...Array(weeks * 7)].map((_, i) => {
     const d = addD(start, i), ds = iso(d), inm = d.getMonth() === first.getMonth(), p = inm && ds <= today ? pctDay(ds) : 0;
     const list = inm ? byDay[ds] || [] : [], nd = list.filter(t => t.dl && !t.done).length;
+    const rems = list.filter(t => t.rem), nt = list.length - rems.length;
     const here = spans.filter(s => onDay(s.t, ds));
-    const label = `${d.getDate()} ${MM[d.getMonth()]}${list.length ? `, ${impegni(list.length)}` : ''}${nd ? `, ${nd === 1 ? '1 scadenza' : nd + ' scadenze'}` : ''}`
+    const label = `${d.getDate()} ${MM[d.getMonth()]}${nt ? `, ${impegni(nt)}` : ''}${rems.map(t => `, reminder: ${t.title}`).join('')}${nd ? `, ${nd === 1 ? '1 scadenza' : nd + ' scadenze'}` : ''}`
       + here.map(s => `, ${s.t.title} (giorno ${daysBetween(s.t.date, ds) + 1} di ${daysBetween(s.t.date, lastDay(s.t)) + 1})`).join('');
-    return `<button class="cc${inm ? '' : ' out'}${ds === today ? ' td' : ''}" style="--p:${p.toFixed(2)}" data-act="day" data-d="${ds}" aria-label="${esc(label)}">${d.getDate()}${dayMarks(list.length, nd)}${spanBars(here)}</button>`;
+    return `<button class="cc${inm ? '' : ' out'}${ds === today ? ' td' : ''}" style="--p:${p.toFixed(2)}" data-act="day" data-d="${ds}" aria-label="${esc(label)}">${d.getDate()}${dayMarks(list.length, nd, rems.length)}${spanBars(here)}</button>`;
   }).join('');
   return `<div class="calw" style="--wk:${weeks}"${hidden ? ' inert aria-hidden="true"' : ''}>${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span class="wd2">${x}</span>`).join('')}${cells}</div>`;
 }
 function viewMese() {
   const today = iso(new Date()), { mk, days } = monthInfo(), pct = pctOf(days);
   const cal = `<div class="calpager"><div class="trk" style="transform:translateX(-100%)">${[-1, 0, 1].map(o => calGrid(monthOff + o, o !== 0)).join('')}</div></div>
-    <p class="cleg small faint"><span>Più scuro = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
+    <p class="cleg small faint"><span>Più scuro = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk rm"></i>reminder</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
   // Scadenze.
   // Nel mese corrente anche le prossime scadenze in arrivo (es. all'inizio del mese dopo).
   const open = Object.entries(S.tasks).filter(([, t]) => t.dl && t.date && !t.done && (t.date.slice(0, 7) === mk || (monthOff === 0 && t.date >= today))).sort((a, b) => a[1].date.localeCompare(b[1].date));
@@ -794,11 +824,16 @@ const PANEL_ICON = { habits: 'habit', agenda: 'clock', prio: 'list', late: 'hour
   whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', someday: 'inbox', review: 'repeat', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', fixed: 'pin' };
 const longDate = d => `${GG[d.getDay()]} ${d.getDate()} ${MM[d.getMonth()]}`;
 const impegni = n => n === 1 ? '1 impegno' : `${n} impegni`;
+// "2 impegni · 1 reminder": i reminder non contano come impegni.
+function dayCount(d) {
+  const it = dayPlan(d), r = it.filter(x => x.rem).length;
+  return impegni(it.length - r) + (r ? ` · ${r} reminder` : '');
+}
 function panelSub(p) {
   const d = new Date(), ds = iso(d), days = weekDays(), { first, mk } = monthInfo();
   switch (p) {
     case 'habits': return `${countDay(ds)} di ${HAB.length} oggi`;
-    case 'agenda': return `${longDate(d)} · ${impegni(dayPlan(d).length)}`;
+    case 'agenda': return `${longDate(d)} · ${dayCount(d)}`;
     case 'prio': return longDate(d);
     case 'late': { const n = Object.values(S.tasks).filter(t => t.date && lastDay(t) < ds && !t.done).length; return n ? `${n} da recuperare` : 'Tutto in pari'; }
     case 'tomorrow': return longDate(addD(d, 1));
@@ -807,7 +842,7 @@ function panelSub(p) {
     case 'wtrain': { const tr = trainingsOf(days); return `${tr.filter(x => x.done).length} fatti su ${tr.length}`; }
     case 'someday': { const n = Object.values(S.tasks).filter(t => !t.date && !t.done).length; return n === 1 ? '1 da fare' : `${n} da fare`; }
     case 'review': return 'Domenica, 15 minuti';
-    case 'day': { const sd = parse(selDay || ds); return impegni(dayPlan(sd).length); }
+    case 'day': { const sd = parse(selDay || ds); return dayCount(sd); }
     case 'deadlines': case 'stats': return cap(MM[first.getMonth()]) + ' ' + first.getFullYear();
     case 'goals': { const g = Object.values(S.goals).filter(x => x.month === mk); return g.length ? `${g.filter(x => x.done).length} di ${g.length} raggiunti` : cap(MM[first.getMonth()]); }
     case 'fixed': return 'Da config.js';
@@ -844,11 +879,12 @@ function sheetView() {
     label = 'Modifica attività';
     body = sheetHead('list', 'Modifica attività', !t.date ? 'Prima o poi' : lastDay(t) !== t.date ? `Dal ${parse(t.date).getDate()} ${MM[parse(t.date).getMonth()].slice(0, 3)} al ${parse(lastDay(t)).getDate()} ${MM[parse(lastDay(t)).getMonth()].slice(0, 3)}` : longDate(parse(t.date))) + `<form data-form="edit" data-id="${sheet.id}">
     <input name="title" value="${esc(t.title)}" required aria-label="Attività">
-    <div class="row"><input type="date" name="date" value="${esc(t.date || '')}" aria-label="Giorno (vuoto = Prima o poi)"><select name="area" aria-label="Area">${areaOpts(t.area || 'pers')}</select></div>
-    <div class="row"><label class="tl">Fino al<input type="date" name="enddate" value="${esc(lastDay(t) !== t.date ? t.endDate : '')}" aria-label="Fino al (facoltativo, per impegni di più giorni)"></label></div>
-    <div class="row"><label class="tl">Dalle<input type="time" name="time" value="${esc(t.time || '')}" aria-label="Ora di inizio"></label><label class="tl">alle<input type="time" name="end" value="${esc(t.end || '')}" aria-label="Ora di fine"></label></div>
-    <label class="cb"><input type="checkbox" name="dl"${t.dl ? ' checked' : ''}> È una scadenza (esame, consegna)</label>
-    <p class="hint">Più giorni: “Fino al” è l'ultimo giorno; “Dalle” vale per il primo, “alle” per l'ultimo. Senza data l'attività va in “Prima o poi”.</p>
+    <div class="row"><input type="date" name="date" value="${esc(t.date || '')}" aria-label="Giorno (vuoto = Prima o poi)"><select class="norem" name="area" aria-label="Area">${areaOpts(t.area || 'pers')}</select></div>
+    ${remBox(isRem(sheet.id))}
+    <div class="row norem"><label class="tl">Fino al<input type="date" name="enddate" value="${esc(lastDay(t) !== t.date ? t.endDate : '')}" aria-label="Fino al (facoltativo, per impegni di più giorni)"></label></div>
+    <div class="row norem"><label class="tl">Dalle<input type="time" name="time" value="${esc(t.time || '')}" aria-label="Ora di inizio"></label><label class="tl">alle<input type="time" name="end" value="${esc(t.end || '')}" aria-label="Ora di fine"></label></div>
+    <label class="cb norem"><input type="checkbox" name="dl"${t.dl ? ' checked' : ''}> È una scadenza (esame, consegna)</label>
+    <p class="hint norem">Più giorni: “Fino al” è l'ultimo giorno; “Dalle” vale per il primo, “alle” per l'ultimo. Senza data l'attività va in “Prima o poi”.</p>
     <div class="row end"><button type="button" class="ghost" data-act="close">Annulla</button><button class="primary">Salva</button></div></form>`;
   }
   if (sheet.kind === 'fx') {
@@ -1108,6 +1144,15 @@ app.addEventListener('submit', async e => {
   if (f.dataset.form === 'fxtime') { const t = String(fd.get('t') || ''); if (t) { setFx(f.dataset.d, f.dataset.k, { t }); flash('Orario cambiato solo per questo giorno'); } return; }
   const title = String(fd.get('title') || '').trim(); if (!title) return;
   if (f.dataset.form === 'task' || f.dataset.form === 'edit' || f.dataset.form === 'someday') {
+    if (fd.get('rem')) {   // reminder: solo titolo e giorno
+      const date = String(fd.get('date') || ''), old = f.dataset.form === 'edit' ? f.dataset.id : null;
+      if (!date) { flash('Scegli il giorno del reminder'); return; }
+      if (old && !S.tasks[old]) return;
+      sheet = null;
+      put('tasks', old && isRem(old) ? old : 'rem-' + uid(), { title, date, time: '', end: '', endDate: '', area: 'pers', dl: false, done: true });
+      if (old && !isRem(old)) put('tasks', old, null);   // un'attività diventata reminder cambia id
+      flash(old ? 'Salvato' : 'Reminder aggiunto'); return;
+    }
     let time = String(fd.get('time') || ''), end = String(fd.get('end') || '');
     if (fd.get('allday')) { time = PL.from; end = PL.to; }
     const date = f.dataset.form === 'someday' ? null : String(fd.get('date') || '') || (f.dataset.form === 'edit' ? null : iso(new Date()));
@@ -1120,7 +1165,10 @@ app.addEventListener('submit', async e => {
     const v = { title, time, end, endDate, area: fd.get('area') || 'pers', dl: !!fd.get('dl') };
     if (f.dataset.form === 'edit') {
       const id = f.dataset.id; if (!S.tasks[id]) return;
-      sheet = null; put('tasks', id, { ...S.tasks[id], ...v, date }); flash('Salvato'); return;
+      sheet = null;
+      if (isRem(id)) { put('tasks', uid(), { ...v, date, done: false }); put('tasks', id, null); }   // da reminder ad attività normale
+      else put('tasks', id, { ...S.tasks[id], ...v, date });
+      flash('Salvato'); return;
     }
     if (f.dataset.form === 'task') sheet = null;   // "Aggiungi" dal pulsante +: chiude il pannello
     put('tasks', uid(), { ...v, date, done: false });

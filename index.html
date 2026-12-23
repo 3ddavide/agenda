@@ -136,6 +136,7 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .agl{display:flex;flex-direction:column}
 .agl li{display:grid;grid-template-columns:3em minmax(0,1fr);gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .agl li:last-child{border-bottom:0}
+.agl li.rem{grid-template-columns:15px minmax(0,1fr)}.agl li.rem .n{white-space:normal;overflow-wrap:anywhere}   /* il nome si legge per intero */
 .agl .t{font-weight:700;font-variant-numeric:tabular-nums;font-size:13px}
 .agl .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agl li.past .t,.agl li.past .n{color:var(--faint);text-decoration:line-through}
@@ -223,6 +224,9 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .marks b{font-size:9px;line-height:5px;font-weight:800}
 .mk{display:block;flex:none;width:4px;height:4px;border-radius:50%;background:currentColor}
 .mk.dd{width:8px;height:3px;border-radius:1.5px}
+.mk.rm{width:5px;height:5px;background:none;border:1.3px solid currentColor;box-sizing:border-box}   /* reminder: cerchietto vuoto */
+.star{width:15px;height:15px;vertical-align:-2px}
+form:has([name=rem]:checked) .norem{display:none}
 /* Impegni su più giorni: una lineetta per corsia in fondo a ogni casella (nel flusso, niente color-mix: va anche su Safari) */
 .spans{display:flex;flex-direction:column;align-self:stretch;gap:2px;margin-top:2px;pointer-events:none}
 .sp{display:block;height:5px;margin:0 5px;border-radius:3px;background:var(--ink);opacity:.42}
@@ -432,8 +436,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-13.7"></script>
+<script src="config.js?v=2026-12-23.1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-13.7"></script>
+<script src="app.js?v=2026-12-23.1"></script>
 </body>
 </html>

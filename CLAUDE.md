@@ -90,6 +90,8 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - La chiamata da pg_cron è protetta dall'intestazione `x-cron-secret`: il codice è generato nel
   Vault (`promemoria_cron`) e letto con `public.promemoria_secret()` (solo `service_role`).
 - `{"mode":"test"}` (pulsante di prova) richiede il login dell'utente e invia solo a lui.
+- Il vecchio progetto Supabase (`mpzyrywlzsacjnnlhxed`, account perso) è ancora acceso e notificava anche lui:
+  `renewSub` rinnova una volta per dispositivo l'iscrizione (segno `agenda-push-rinnovo-1`), così la sua scade.
 - Iscrizioni scadute (risposta 404/410 da Apple) vengono cancellate da `push_subs`.
 
 ## Modello dei dati
@@ -103,6 +105,10 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   per l'ultimo), `area`
   (`uni` | `sport` | `lavoro` | `pers` | `eventi`), `dl` (scadenza), `done`.
   `date` vuota = elenco "Prima o poi" (vista Settimana).
+- Reminder (compleanni ecc.): righe di `tasks` con `id` che inizia per `rem-` (`isRem`), un solo giorno, senza
+  orario e sempre `done = true`, così non occupano tempo, non vanno "in sospeso" e la Edge Function li ignora.
+  Non sono "fatti": l'app non li barra. Nel calendario cerchietto vuoto (`.mk.rm`), nelle agende stella in cima.
+  Trasformare un'attività in reminder (o viceversa) crea una riga con id nuovo e cancella la vecchia.
 - `goals`: obiettivi del mese con `month` ("AAAA-MM").
 - `push_subs` (chiave `endpoint`): iscrizioni alle notifiche push del telefono
   (`user_id`, `p256dh`, `auth`), con RLS come le altre tabelle.
