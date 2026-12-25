@@ -57,7 +57,11 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   destra; si chiude con ‹, Esc o trascinando verso destra) con comandi, grafici e statistiche. Per ora **Acqua**
   (`waterPage`) e **Abitudini** del Giorno (`habitsPage`: spunte di oggi, confronto, andamento, calendario di 5 settimane da cui
   si corregge un giorno passato, 12 settimane, giorni migliori, legame con le altre; si conta dal primo giorno con una
-  spunta, `firstDay`, e le medie escludono oggi). Gli altri widget usano ancora i pannelli; candidati: Allenamenti, Obiettivi.
+  spunta, `firstDay`, e le medie escludono oggi). **Allenamenti** (`trainPage`, dal livello Settimana):
+  settimana da spuntare con salta/sposta, 30 giorni, 12 settimane, giorni e tipi; contano solo i giorni con un allenamento previsto
+  (nel giorno di riposo la spunta vuol dire "piano rispettato"), non quelli saltati con ⋯; i facoltativi non rompono il piano.
+  Un pannello aperto da una schermata ci torna chiudendosi (`sheet.back`, `sheetBack`). Gli altri widget usano ancora i pannelli;
+  candidato: Obiettivi.
   I livelli cambiano con `location.replace`, così non riempiono la cronologia.
 - **Scrittura veloce** (`parseQuick`, `quickFill`): in "Aggiungi attività" riconosce giorno, ora, periodo, area, reminder e scadenza.
 - **Settimana a orari** (`hoursView`, solo computer, scelta in `agenda-vista-pc`): attività trascinabili su giorno e ora, impegni fissi
