@@ -63,6 +63,9 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   Un pannello aperto da una schermata ci torna chiudendosi (`sheet.back`, `sheetBack`). Gli altri widget usano ancora i pannelli;
   candidato: Obiettivi.
   I livelli cambiano con `location.replace`, così non riempiono la cronologia.
+  **Ogni schermata sta in una visuale senza scorrere** (`onePage`, richiesta dell'utente): comandi in alto, tre numeri, poi un grafico
+  alla volta scelto con i pulsanti (`pgTab`); sul computer i grafici sono tutti visibili. In Abitudini, toccando un giorno del
+  calendario i cerchi in alto passano a quel giorno per correggerlo; in Allenamenti si tocca un giorno (`trDay`) e sotto c'è il dettaglio.
 - **Scrittura veloce** (`parseQuick`, `quickFill`): in "Aggiungi attività" riconosce giorno, ora, periodo, area, reminder e scadenza.
 - **Settimana a orari** (`hoursView`, solo computer, scelta in `agenda-vista-pc`): attività trascinabili su giorno e ora, impegni fissi
   solo sull'ora (salvati in `fx`), clic su uno spazio vuoto = nuova attività.
