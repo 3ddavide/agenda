@@ -157,7 +157,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - A ogni pubblicazione che cambia `app.js` o `config.js`, aumenta la versione in **tre punti
   uguali**: `VERSION` in `app.js` e i due `?v=` in `index.html`. Senza, l'iPhone può continuare
   a usare i file vecchi (la versione è mostrata in fondo alla pagina per controllarla).
-- Stile **"notte e oro"** (bozza C scelta dall'utente il 25/12/2026, colori misurati dal suo video): sfondo **blu scuro**, riquadri nero
+- Stile **"notte e oro"** (bozza C scelta dall'utente il 25/12/2026, colori misurati dal suo video): sfondo **blu scurissimo, quasi nero** (l'utente non lo vuole acceso), riquadri nero
   caldo con **bordo dorato sottile** (`--edge`), tutti uguali nel tema scuro (scelta dell'utente: nessun riquadro blu; `--lit` = `--glass`), nel chiaro il principale è azzurrino (`--lit`), **pervinca** `--solid` = fatto e pulsanti principali,
   **oro** `--hi`/`--num`/`--tit` = numeri, titoli, oggi, linea "adesso". Il livello attivo ha solo il **contorno** d'oro, non lo sfondo pieno.
   `--warm` (bronzo) = barre sotto l'obiettivo, `--water` = acqua.

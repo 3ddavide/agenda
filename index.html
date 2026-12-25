@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="Agenda">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#eef1fa" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d1430" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#070b19" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="icon.png">
@@ -33,7 +33,7 @@
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme=light]){
   color-scheme:dark;
-  --bg:#060913;--bg2:#0d1430;--blob1:rgba(48,66,150,.34);--blob2:rgba(58,76,165,.44);
+  --bg:#04050a;--bg2:#070b19;--blob1:rgba(40,54,120,.15);--blob2:rgba(44,58,130,.22);
   --glass:linear-gradient(165deg,#1b1917,#0f0e10 70%);--lit:var(--glass);--glass-hi:#262320;--chip:#2a2622;
   --stroke:#38322a;--edge:rgba(230,200,120,.42);--gloss:rgba(243,230,173,.04);
   --shadow:0 14px 30px -18px rgba(0,0,0,.9);
@@ -44,7 +44,7 @@
 }}
 :root[data-theme=dark]{
   color-scheme:dark;
-  --bg:#060913;--bg2:#0d1430;--blob1:rgba(48,66,150,.34);--blob2:rgba(58,76,165,.44);
+  --bg:#04050a;--bg2:#070b19;--blob1:rgba(40,54,120,.15);--blob2:rgba(44,58,130,.22);
   --glass:linear-gradient(165deg,#1b1917,#0f0e10 70%);--lit:var(--glass);--glass-hi:#262320;--chip:#2a2622;
   --stroke:#38322a;--edge:rgba(230,200,120,.42);--gloss:rgba(243,230,173,.04);
   --shadow:0 14px 30px -18px rgba(0,0,0,.9);
@@ -527,8 +527,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-25.4"></script>
+<script src="config.js?v=2026-12-25.5"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-25.4"></script>
+<script src="app.js?v=2026-12-25.5"></script>
 </body>
 </html>
