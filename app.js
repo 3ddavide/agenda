@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-23.1';
+const VERSION = '2026-12-25.1';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -70,7 +70,7 @@ function setDay(ds, patch, quiet) { put('days', ds, { ...(S.days[ds] || {}), ...
 const RECOVER = 'agenda-recupero-1';
 function mergeDay(a, b) {
   const h = { ...(a.h || {}) };
-  for (const [k, v] of Object.entries(b.h || {})) if (v) h[k] = true;
+  for (const [k, v] of Object.entries(b.h || {})) if (v) h[k] = typeof v === 'number' ? Math.max(v, h[k] || 0) : true;
   const src = (b.top || []).some(x => x) ? b : a, r = { h };
   if (src.top) r.top = src.top;
   if (src.topd) r.topd = src.topd;
@@ -344,6 +344,144 @@ function streak(k) {
   return n > 1 ? n + ' giorni di fila' : '';
 }
 
+// ---------- Acqua e anello del giorno ----------
+// I bicchieri stanno in days.h con la chiave "_acqua" (un numero): nessuna colonna in più nel database.
+// Non è un'abitudine: percentuali e grafici guardano solo le chiavi di config.js.
+const WATER = { goal: 8, ml: 250, ...(C.water || {}) };
+const waterOf = ds => Number(S.days[ds]?.h?._acqua) || 0;
+function setWater(n) { const ds = iso(new Date()); setDay(ds, { h: { ...(S.days[ds]?.h || {}), _acqua: Math.max(0, Math.min(30, n)) } }); }
+// Cosa conta nell'anello: abitudini, priorità scritte, attività che finiscono oggi, acqua (vale come una voce).
+function ringParts() {
+  const ds = iso(new Date()), day = S.days[ds] || {}, top = day.top || [], topd = day.topd || [];
+  const pri = [0, 1, 2].filter(i => top[i] && top[i].trim());
+  const tk = Object.entries(S.tasks).filter(([id, t]) => t.date && !isRem(id) && lastDay(t) === ds);
+  const w = waterOf(ds), parts = [
+    { p: 'habits', icon: 'habit', n: 'Abitudini', a: countDay(ds), of: HAB.length },
+    { p: 'prio', icon: 'list', n: 'Priorità', a: pri.filter(i => topd[i]).length, of: pri.length },
+    { p: 'agenda', icon: 'clock', n: 'Attività di oggi', a: tk.filter(([, t]) => t.done).length, of: tk.length },
+    { p: 'water', icon: 'drop', n: 'Acqua', a: w, of: WATER.goal, one: 1 },
+  ];
+  let got = 0, tot = 0;
+  for (const x of parts) if (x.of) { got += x.one ? Math.min(1, x.a / x.of) : x.a; tot += x.one ? 1 : x.of; }
+  const f = tot ? got / tot : 0;
+  return { parts, f, pct: f >= 1 ? 100 : Math.min(99, Math.round(f * 100)) };
+}
+const ringSvg = f => `<svg class="rg" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="26"/><circle class="v" cx="30" cy="30" r="26" pathLength="100" style="stroke-dashoffset:${(100 - f * 100).toFixed(1)}"/></svg>`;
+function ringButton() {
+  const { f, pct } = ringParts();
+  return `<button class="dayring${f ? '' : ' zero'}" data-act="open" data-p="ring" aria-label="Giornata completata al ${pct}%: apri">${ringSvg(f)}<b>${pct}<small>%</small></b></button>`;
+}
+const glassEl = n => `<span class="gls" aria-hidden="true"><i style="transform:scaleY(${Math.min(1, n / WATER.goal).toFixed(3)})"></i></span>`;
+
+// ---------- Grafici delle abitudini ----------
+let habSel = '';   // abitudine scelta nei grafici ('' = tutte)
+const dayVal = (ds, k) => k ? (S.days[ds]?.h?.[k] ? 1 : 0) : pctDay(ds);
+// Si conta dal primo giorno in cui hai spuntato qualcosa, così i giorni prima non abbassano le medie.
+const firstDay = () => Object.keys(S.days).filter(ds => countDay(ds) > 0).sort()[0] || iso(new Date());
+const pc = f => f === null ? '—' : Math.round(f * 100) + '%';
+function habitCharts() {
+  const now = new Date(), today = iso(now), start = firstDay(), k = habSel;
+  const ok = d => iso(d) >= start && iso(d) <= today;
+  const mean = l => l.length ? l.reduce((a, d) => a + dayVal(iso(d), k), 0) / l.length : null;
+  const last = n => [...Array(n)].map((_, i) => addD(now, i - n + 1)).filter(ok);
+  // Tre numeri
+  const d30 = last(30), prev = [...Array(30)].map((_, i) => addD(now, i - 59)).filter(ok);
+  let run = 0, best = 0;
+  const full = d => dayVal(iso(d), k) === 1;
+  for (let d = parse(start); iso(d) <= today; d = addD(d, 1)) { if (full(d)) { run++; best = Math.max(best, run); } else if (iso(d) !== today) run = 0; }
+  const m30 = mean(d30), mp = prev.length >= 7 ? mean(prev) : null, diff = m30 !== null && mp !== null ? Math.round((m30 - mp) * 100) : null;
+  const gg = n => n === 1 ? 'giorno' : 'giorni';
+  const kpi = `<div class="kpis"><div><b>${pc(m30)}</b><span>ultimi 30 giorni</span>${diff === null ? '' : `<small>${diff ? (diff > 0 ? '+' : '−') + Math.abs(diff) + ' rispetto ai' : 'come nei'} 30 prima</small>`}</div>
+    <div><b>${run}</b><span>${gg(run)} di fila${k ? '' : ' con tutto fatto'}</span></div><div><b>${best}</b><span>${gg(best)}, il tuo record</span></div></div>`;
+  // Ultime 12 settimane: barre e mappa dei giorni
+  const wk = [...Array(12)].map((_, i) => addD(monday(now), (i - 11) * 7));
+  const wv = wk.map(m => mean([...Array(7)].map((_, i) => addD(m, i)).filter(ok)));
+  const dm = d => `${d.getDate()}/${d.getMonth() + 1}`;
+  const bars = `<div class="vb" role="img" aria-label="Percentuale per settimana: ${wk.map((m, i) => wv[i] === null ? '' : `dal ${dm(m)} ${pc(wv[i])}`).filter(Boolean).join(', ')}">${wk.map((m, i) => `<div><em>${wv[i] === null ? '' : Math.round(wv[i] * 100)}</em><i class="${i === 11 ? 'cur' : ''}${wv[i] === null ? ' no' : ''}" style="height:${Math.max(3, (wv[i] || 0) * 100).toFixed(0)}%"></i><span>${i % 3 === 2 ? dm(m) : ''}</span></div>`).join('')}</div>`;
+  const heat = `<div class="hm" role="img" aria-label="Mappa dei giorni delle ultime 12 settimane"><span class="hd1">L</span><span></span><span class="hd1">M</span><span></span><span class="hd1">V</span><span></span><span class="hd1">D</span>${wk.map(m => [...Array(7)].map((_, i) => {
+    const d = addD(m, i), ds = iso(d);
+    return `<i class="${ds > today ? 'fut' : ds === today ? 'td' : ''}" style="--p:${ds > today ? 0 : dayVal(ds, k).toFixed(2)}" title="${longDate(d)}: ${ds > today ? '—' : pc(dayVal(ds, k))}"></i>`;
+  }).join('')).join('')}</div>`;
+  // Per giorno della settimana (ultime 12 settimane)
+  const all = last(84), wd = [1, 2, 3, 4, 5, 6, 0].map(w => [w, mean(all.filter(d => d.getDay() === w))]);
+  const top = Math.max(...wd.map(x => x[1] || 0));
+  const days = `<div class="vb wd7" role="img" aria-label="Percentuale per giorno: ${wd.map(([w, v]) => `${GG[w]} ${pc(v)}`).join(', ')}">${wd.map(([w, v]) => `<div><em>${v === null ? '' : Math.round(v * 100)}</em><i class="${v && v === top ? 'cur' : ''}${v === null ? ' no' : ''}" style="height:${Math.max(3, (v || 0) * 100).toFixed(0)}%"></i><span>${GS[w]}</span></div>`).join('')}</div>`;
+  const chips = `<div class="chips" role="group" aria-label="Abitudine da guardare">${[['', 'Tutte'], ...HAB.map(([a, l]) => [a, shortHab(a, l)])].map(([a, l]) => `<button data-act="habsel" data-k="${esc(a)}" aria-pressed="${a === k}">${esc(l)}</button>`).join('')}</div>`;
+  return `<h3 class="sec">Andamento</h3>${chips}${kpi}<h4>Settimana per settimana, in %</h4>${bars}<h4>Giorno per giorno</h4>${heat}<h4>In quali giorni vai meglio, in %</h4>${days}`;
+}
+
+// ---------- Scrittura veloce ----------
+// "dentista martedì alle 16" → titolo "dentista", martedì prossimo, 16:00. Restituisce null se non riconosce niente.
+const deacc = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const WD = GG.map(g => deacc(g).toLowerCase());
+const QAREA = [['uni', /\b(esame|lezione|studi\w*|ripass\w*|capitolo|universita|tesi|relazione|consegna|revisione|prof\w*|laboratorio)\b/], ['sport', /\b(palestra|corsa|correre|allenamento|calcetto|calcio|nuoto|piscina|padel|tennis|partita)\b/],
+  ['lavoro', /\b(lavoro|turno|riunione|colloquio|cliente)\b/], ['eventi', /\b(concerto|festa|finale|mostra|cinema|teatro|viaggio|matrimonio|laurea|aperitivo)\b/]];
+function parseQuick(text, now = new Date()) {
+  // Si lavora su una copia senza accenti e minuscola, lunga uguale, e si segnano i pezzi riconosciuti.
+  const src = text.normalize('NFC'), low = [...src].map(c => deacc(c).toLowerCase().charAt(0) || ' ').join('');
+  if (low.length !== src.length) return null;
+  let rest = low;
+  const r = {}, take = (re, fn) => { const m = rest.match(re); if (!m) return false; if (fn(m) === false) return false; rest = rest.slice(0, m.index) + '\u0001'.repeat(m[0].length) + rest.slice(m.index + m[0].length); return true; };
+  const MON = MM.join('|'), today = addD(now, 0);
+  const mk = (day, mon, yr) => {   // prossima data valida con quel giorno (e mese)
+    for (let i = 0; i < 24; i++) {
+      const d = new Date(yr || today.getFullYear(), (mon != null ? mon : today.getMonth()) + (mon != null ? 0 : i), day);
+      if (mon != null && !yr) d.setFullYear(today.getFullYear() + i);
+      if (d.getDate() === day && (yr || d >= today)) return d;
+      if (yr) return null;
+    }
+    return null;
+  };
+  const hm = (h, m, part) => { h = +h; m = +(m || 0); if (h > 24 || m > 59) return null; if (h === 24) h = 0; else if (h < 12 && /\b(stasera|questa sera)\b/.test(low)) h += 12; else if (h < 12 && (part ? /sera|pomeriggio/.test(part) : h > 0 && h < 7)) h += 12; return h * 60 + m; };
+  // Periodo: "dal 3 al 5 gennaio"
+  take(new RegExp(`\\bdal(?:l')? ?(\\d{1,2})(?: (${MON}))? al(?:l')? ?(\\d{1,2})(?: (${MON}))?\\b`), m => {
+    const m2 = m[4] ? MM.indexOf(m[4]) : null, m1 = m[2] ? MM.indexOf(m[2]) : m2;
+    const a = mk(+m[1], m1); if (!a) return false;
+    let b = new Date(a.getFullYear(), m2 != null ? m2 : a.getMonth(), +m[3]); if (b < a) b = m2 != null ? new Date(a.getFullYear() + 1, m2, +m[3]) : new Date(a.getFullYear(), a.getMonth() + 1, +m[3]);
+    r.date = iso(a); r.endDate = iso(b);
+  });
+  // Orari: fascia, poi ora singola
+  const H = '(\\d{1,2})(?:[:.](\\d{2}))?', PART = '(?: (?:di|del) (mattina|pomeriggio|sera))?';
+  const span = m => { const a = hm(m[1], m[2]), b = hm(m[3], m[4]); if (a === null || b === null || b <= a) return false; r.time = toHM(a); r.end = toHM(b); };
+  take(new RegExp(`\\bdalle (?:ore )?${H} alle (?:ore )?${H}\\b`), span) || take(/\b(\d{1,2})[:.](\d{2}) ?- ?(\d{1,2})[:.](\d{2})\b/, span)
+    || take(new RegExp(`\\b(?:alle|dalle|ore|h) ?(?:ore )?${H}( e mezza)?${PART}\\b`), m => { const t = hm(m[1], m[3] ? 30 : m[2], m[4]); if (t === null) return false; r.time = toHM(t); })
+    || take(/\b(\d{1,2}):(\d{2})\b/, m => { const t = hm(m[1], m[2], 'x'); if (t === null) return false; r.time = toHM(t); })
+    || take(/\ba mezzogiorno\b/, () => { r.time = '12:00'; });
+  // Giorno
+  if (!r.date) take(new RegExp(`(?:\\b(?:${WD.join('|')}) )?\\b(?:il |l')?(\\d{1,2}) (${MON})(?: (20\\d{2}))?\\b`), m => { const d = mk(+m[1], MM.indexOf(m[2]), m[3] && +m[3]); if (!d) return false; r.date = iso(d); })
+    || take(/\b(?:il )?(\d{1,2})\/(\d{1,2})(?:\/(20\d{2}))?\b/, m => { if (+m[2] < 1 || +m[2] > 12) return false; const d = mk(+m[1], +m[2] - 1, m[3] && +m[3]); if (!d) return false; r.date = iso(d); })
+    || take(/\b(dopodomani|domani mattina|domattina|domani|oggi|stasera|stamattina)\b/, m => { r.date = iso(addD(today, m[1] === 'dopodomani' ? 2 : /^doma/.test(m[1]) ? 1 : 0)); })
+    || take(/\b(?:tra|fra) (\d{1,2}|un|una|due|tre) (giorn[oi]|settiman[ae])\b/, m => { const n = { un: 1, una: 1, due: 2, tre: 3 }[m[1]] || +m[1]; r.date = iso(addD(today, n * (m[2][0] === 's' ? 7 : 1))); })
+    || take(new RegExp(`\\b(?:di |questo |questa )?(${WD.join('|')})(?: prossim[oa])?(?: (\\d{1,2})(?![\\d:.]))?\\b`), m => {
+      const w = WD.indexOf(m[1]); let d = addD(today, ((w - today.getDay() + 7) % 7) || 7);
+      if (m[2]) {   // "martedì 16": è il giorno 16 se cade di martedì entro un mese, altrimenti le 16:00
+        const c = mk(+m[2], null);
+        if (c && c.getDay() === w && daysBetween(iso(today), iso(c)) <= 31) d = c;
+        else if (!r.time && +m[2] >= 1 && +m[2] <= 24) r.time = toHM(hm(m[2], 0)); else return false;
+      }
+      r.date = iso(d);
+    })
+    || take(/\b(?:il giorno|il|l') ?(\d{1,2})\b/, m => { const d = mk(+m[1], null); if (!d) return false; r.date = iso(d); });
+  if (/\bcompleanno\b/.test(low)) r.rem = true;
+  if (/\b(scadenza|consegna|consegnare|esame)\b/.test(low) && !r.endDate) r.dl = true;
+  if (!r.date && !r.time && !r.rem) return null;
+  r.area = (QAREA.find(([, re]) => re.test(low)) || ['pers'])[0];
+  const title = [...src].map((c, i) => rest[i] === '\u0001' ? '\u0001' : c).join('').replace(/\u0001+/g, ' ').replace(/\s+/g, ' ').replace(/(?:^|\s)(?:alle|il|di|per)\s*$/i, '').replace(/^[\s,;-]+|[\s,;-]+$/g, '');
+  r.title = title ? cap(title) : cap(src.trim());
+  return r;
+}
+// Mentre scrivi: riempie i campi sotto (tranne quelli che hai già cambiato a mano) e mostra cosa ha capito.
+function quickFill(f) {
+  const r = parseQuick(f.title.value), out = f.querySelector('.qk');
+  const set = (n, v) => { const el = f.elements[n]; if (el && !el.dataset.man) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } };
+  set('date', r?.date || f.elements.date.defaultValue); set('time', r?.time || f.elements.time.defaultValue); set('end', r?.end || ''); set('enddate', r?.endDate || '');
+  set('rem', r?.rem); set('dl', r?.dl); set('area', r?.area || 'uni');
+  if (!r) { out.innerHTML = '<span>Prova: “dentista martedì alle 16”</span>'; return; }
+  const v = n => f.elements[n].value, d = v('date') ? parse(v('date')) : null, e = v('enddate') ? parse(v('enddate')) : null, rem = f.elements.rem.checked;
+  const bits = [d && (e ? `dal ${d.getDate()} ${MM[d.getMonth()]} al ${e.getDate()} ${MM[e.getMonth()]}` : longDate(d)), !rem && v('time') && (v('end') ? `${v('time')}–${v('end')}` : 'alle ' + v('time')), rem ? 'reminder' : AREE[v('area')], !rem && f.elements.dl.checked && 'scadenza'].filter(Boolean);
+  out.innerHTML = `<b>${esc(r.title)}</b>${bits.map(b => `<i>${esc(b)}</i>`).join('')}`;
+}
+
 // Titolo di un'attività: toccandolo si apre il modulo di modifica.
 const taskName = (id, title) => `<button class="nm lk" data-act="edit" data-id="${id}" aria-label="Modifica: ${esc(title)}">${esc(title)}</button>`;
 function agenda(d) {
@@ -364,13 +502,14 @@ function agenda(d) {
 const areaOpts = sel => Object.entries(AREE).map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${v}</option>`).join('');
 // Con "reminder" spuntato i campi che non servono (.norem) si nascondono da soli (vedi index.html).
 const remBox = on => `<label class="cb"><input type="checkbox" name="rem"${on ? ' checked' : ''}> È un reminder (es. compleanno): non occupa la giornata</label>`;
-function addForm(ds) {
+function addForm(ds, tm = '') {
   return `<form class="card" data-form="task"><h2>Aggiungi attività</h2>
-  <input name="title" placeholder="Ripasso capitolo 4" required aria-label="Attività">
+  <input name="title" placeholder="Scrivi: dentista martedì alle 16" required autocomplete="off" aria-label="Attività (puoi scrivere anche giorno e ora)">
+  <p class="qk" aria-live="polite"><span>Giorno e ora si compilano da soli mentre scrivi.</span></p>
   <div class="row"><input type="date" name="date" value="${ds}" aria-label="Giorno"><select class="norem" name="area" aria-label="Area">${areaOpts('uni')}</select></div>
   ${remBox(false)}
   <div class="row norem"><label class="tl">Fino al<input type="date" name="enddate" min="${ds}" aria-label="Fino al (facoltativo, per impegni di più giorni)"></label></div>
-  <div class="row norem"><label class="tl">Dalle<input type="time" name="time" aria-label="Ora di inizio (facoltativa)"></label><label class="tl">alle<input type="time" name="end" aria-label="Ora di fine (facoltativa)"></label></div>
+  <div class="row norem"><label class="tl">Dalle<input type="time" name="time" value="${tm}" aria-label="Ora di inizio (facoltativa)"></label><label class="tl">alle<input type="time" name="end" aria-label="Ora di fine (facoltativa)"></label></div>
   <label class="cb norem"><input type="checkbox" name="allday"> Tutto il giorno</label>
   <label class="cb norem"><input type="checkbox" name="dl"> È una scadenza (esame, consegna)</label>
   <button class="primary">Aggiungi</button></form>`;
@@ -397,6 +536,8 @@ const ICON = {
   bars: '<path d="M6 20v-6M12 20V6M18 20v-9"/>',
   pin: '<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   star: '<path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',
+  drop: '<path d="M12 3.5s6.2 6.6 6.2 10.8a6.2 6.2 0 0 1-12.4 0C5.8 10.1 12 3.5 12 3.5z"/>',
+  minus: '<path d="M5 12h14"/>',
   left: '<path d="m14.5 6-6 6 6 6"/>',
   right: '<path d="m9.5 6 6 6-6 6"/>',
 };
@@ -426,13 +567,13 @@ let popKey = '';   // abitudine appena spuntata (per la piccola animazione)
 
 // Tema: automatico (segue l'iPhone), chiaro o scuro. Ricordato solo su questo telefono.
 const THEME_KEY = 'agenda-tema';
-let themeMem = 'auto';
+let themeMem = 'dark';   // finché non scegli, l'agenda è scura
 function getTheme() { try { return localStorage.getItem(THEME_KEY) || themeMem; } catch (e) { return themeMem; } }
 function applyTheme(t) {
   const r = document.documentElement;
   if (t === 'light' || t === 'dark') r.dataset.theme = t; else delete r.dataset.theme;
   const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-  for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute('content', dark ? '#0e0e11' : '#e9e9ee');
+  for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute('content', dark ? '#07070d' : '#eceef8');
 }
 function setTheme(t) { themeMem = t; try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(t); render(true); }
 applyTheme(getTheme());
@@ -447,7 +588,7 @@ function shellHead(v) {
     mese: [String(mf.getFullYear()), cap(MM[mf.getMonth()])],
   }[v];
   const seg = [['oggi', 'Giorno', `${GS[now.getDay()].toLowerCase()} ${now.getDate()}`], ['settimana', 'Settimana', weekRange(wm)], ['mese', 'Mese', MM[mf.getMonth()]]];
-  return `<header class="hd"><div class="tx"><p class="kick">${navKick(v, head[0])}</p><h1>${esc(head[1])}</h1></div>${headButtons()}</header>
+  return `<header class="hd"><div class="tx"><p class="kick">${navKick(v, head[0])}</p><h1>${esc(head[1])}</h1></div>${v === 'oggi' ? ringButton() : ''}${headButtons()}</header>
   <nav class="seg glass" aria-label="Livelli"><i class="ind" aria-hidden="true" style="--i:${LEVELS.indexOf(v)}"></i>${seg.map(([k, l, s]) => `<a href="#${k}"${k === v ? ' aria-current="page"' : ''}>${l}<small>${esc(s)}</small></a>`).join('')}</nav>`;
 }
 // Settimana e Mese: frecce per spostarsi e "oggi" per tornare al periodo attuale.
@@ -463,6 +604,10 @@ const headButtons = () => `<button class="rbtn glass" data-act="menu" aria-label
 const DESK = matchMedia('(min-width: 1200px)');
 const isDesk = () => DESK.matches;
 DESK.addEventListener?.('change', () => { sheet = null; render(true); });
+// Due viste: panoramica (i tre livelli affiancati) e settimana a orari. La scelta resta su questo computer.
+const DESK_KEY = 'agenda-vista-pc';
+let deskTab = 'pan';
+try { deskTab = localStorage.getItem(DESK_KEY) || 'pan'; } catch (e) {}
 function deskView() {
   const now = new Date(), wm = addD(monday(now), weekOff * 7), mf = new Date(now.getFullYear(), now.getMonth() + monthOff, 1);
   const cols = [
@@ -470,11 +615,96 @@ function deskView() {
     ['settimana', 'Settimana', `settimana ${isoWeek(wm)} · ${weekRange(wm)}`],
     ['mese', 'Mese', `${cap(MM[mf.getMonth()])} ${mf.getFullYear()}`],
   ];
-  return `<div class="shell desk"><header class="hd"><div class="tx"><p class="kick">${MM[now.getMonth()]} · settimana ${isoWeek(now)}</p>
-    <h1>${GG[now.getDay()]} ${now.getDate()} ${MM[now.getMonth()]}</h1></div>${headButtons()}</header>
-    <div class="cols">${cols.map(([v, title, sub]) => `<div class="col"><div class="colh"><b>${title}</b><span class="kick">${navKick(v, sub)}</span></div>
-      <section class="board ${v}" aria-label="${title}">${VIEWS[v]()}</section></div>`).join('')}</div></div>`;
+  const ore = deskTab === 'ore';
+  return `<div class="shell desk" data-key="desk"><header class="hd">${ringButton()}<div class="tx"><p class="kick">${MM[now.getMonth()]} · settimana ${isoWeek(now)}</p>
+    <h1>${GG[now.getDay()]} ${now.getDate()} ${MM[now.getMonth()]}</h1></div>
+    <div class="dtab" role="group" aria-label="Vista">${[['pan', 'Panoramica'], ['ore', 'Settimana a orari']].map(([k, l]) => `<button data-act="dtab" data-v="${k}" aria-pressed="${deskTab === k}">${l}</button>`).join('')}</div>${headButtons()}</header>
+    ${ore ? hoursView() : `<div class="cols" data-key="cols">${cols.map(([v, title, sub]) => `<div class="col"><div class="colh"><b>${title}</b><span class="kick">${navKick(v, sub)}</span></div>
+      <section class="board ${v}" aria-label="${title}">${VIEWS[v]()}</section></div>`).join('')}</div>`}</div>`;
 }
+
+// ---------- Settimana a orari (computer) ----------
+// Le attività si trascinano su un altro giorno o orario; gli impegni fissi solo su un altro orario
+// dello stesso giorno (vale solo per quel giorno). Clic su uno spazio vuoto = nuova attività.
+let hv = { from: 7 * 60, to: 24 * 60 };
+function lanes(list) {   // impegni sovrapposti: affiancati
+  list.sort((a, b) => a.rs - b.rs || b.re - a.re);
+  let group = [], end = -1;
+  const close = () => { const n = Math.max(0, ...group.map(x => x.ln)) + 1; for (const x of group) x.ln2 = n; group = []; };
+  for (const x of list) {
+    if (x.rs >= end) { close(); end = -1; }
+    let l = 0; while (group.some(g => g.ln === l && g.re > x.rs)) l++;
+    x.ln = l; group.push(x); end = Math.max(end, x.re);
+  }
+  close();
+  return list;
+}
+function hoursView() {
+  const days = weekDays(), now = new Date(), today = iso(now), nowMin = now.getHours() * 60 + now.getMinutes();
+  const data = days.map(d => {
+    const it = dayPlan(d), timed = [], loose = []; let uni = null;
+    for (const x of it) {
+      if (x.uni) { if (x.rs != null && !x.skip) uni = x; continue; }
+      if (x.skip || x.rem || x.span || !x.t) { loose.push(x); continue; }
+      const rs = toMin(x.t), re = Math.min(1440, x.re != null ? x.re : rs + 30);
+      timed.push({ ...x, rs, re: Math.max(re, rs + 15) });
+    }
+    return { d, ds: iso(d), timed: lanes(timed), loose, uni };
+  });
+  const from = Math.min(7 * 60, ...data.flatMap(c => c.timed.map(x => Math.floor(x.rs / 60) * 60))), to = 24 * 60, tot = to - from;
+  hv = { from, to };
+  const y = m => ((m - from) / tot * 100).toFixed(3) + '%';
+  const hours = [...Array(tot / 60)].map((_, i) => from / 60 + i);
+  const open = x => x.id ? `data-act="edit" data-id="${x.id}"` : `data-act="fx" data-k="${esc(x.k)}"`;
+  const block = (x, ds) => `<button class="hb${x.done ? ' done' : ''}${x.id ? '' : ' fxd'}${x.dl ? ' ddl' : ''}${x.re - x.rs < 75 ? ' sm' : ''}" data-key="${esc(x.id || x.k)}" data-drag ${open(x)} data-d="${ds}" data-s="${x.rs}" data-l="${x.re - x.rs}"
+    style="top:${y(x.rs)};height:${((x.re - x.rs) / tot * 100).toFixed(3)}%;left:${(x.ln / x.ln2 * 100).toFixed(2)}%;width:${(100 / x.ln2).toFixed(2)}%" title="${esc(x.n)}${x.why ? ' · ' + esc(x.why) : ''}"><b>${esc(x.n)}</b><small>${toHM(x.rs)}${x.e ? '–' + esc(x.e) : ''}</small></button>`;
+  const wm = days[0];
+  return `<div class="hv glass" data-key="ore"><div class="hvn"><span class="kick">${navKick('settimana', `settimana ${isoWeek(wm)} · ${weekRange(wm)}`)}</span><span class="hvt">Trascina per spostare, clicca per modificare, clicca uno spazio vuoto per aggiungere</span></div>
+    <div class="hvs"><div class="hvtop"><div class="hvh"><span></span>${data.map(c => `<div class="${c.ds === today ? 'td' : ''}"><span>${GS[c.d.getDay()]}</span><b>${c.d.getDate()}</b></div>`).join('')}</div>
+    <div class="hvl"><span></span>${data.map(c => `<div>${c.loose.map(x => `<button class="hc2${x.done || x.skip ? ' off' : ''}" ${x.id || x.k ? open(x) : 'disabled'} data-d="${c.ds}" title="${esc(x.why || x.n)}">${x.rem ? svg('star', 'i star') : ''}${esc(x.n)}</button>`).join('')}</div>`).join('')}</div></div>
+      <div class="hvb" style="--h:${hours.length}"><div class="hva">${hours.map((h, i) => `<span style="top:${y(h * 60)}">${i ? pad(h) + ':00' : ''}</span>`).join('')}</div>
+      ${data.map(c => `<div class="hd2${c.ds === today ? ' td' : ''}" data-slot="${c.ds}">${c.uni ? `<span class="hu" style="top:${y(c.uni.rs)};height:${((c.uni.re - c.uni.rs) / tot * 100).toFixed(3)}%">università</span>` : ''}${c.timed.map(x => block(x, c.ds)).join('')}${c.ds === today && nowMin >= from ? `<span class="hn2" style="top:${y(nowMin)}"></span>` : ''}</div>`).join('')}</div></div></div>`;
+}
+let hd = null;
+app.addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-drag]'); if (!b || e.button || sheet) return;
+  hd = { b, id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
+});
+app.addEventListener('pointermove', e => {
+  if (!hd || e.pointerId !== hd.id) return;
+  const { b } = hd, dx = e.clientX - hd.x, dy = e.clientY - hd.y;
+  if (!hd.on) {
+    if (Math.hypot(dx, dy) < 5) return;
+    const col = b.closest('.hd2'), cols = [...col.parentElement.querySelectorAll('.hd2')];
+    Object.assign(hd, { on: true, cols, i: cols.indexOf(col), px: col.getBoundingClientRect().height / (hv.to - hv.from), s: +b.dataset.s, l: +b.dataset.l, sy: b.closest('.hvs').scrollTop });
+    b.classList.add('drag'); try { b.setPointerCapture(e.pointerId); } catch (x) {}
+  }
+  const { cols, i, px, s, l } = hd;
+  let j = i;
+  if (b.dataset.id) { j = cols.findIndex(c => e.clientX < c.getBoundingClientRect().right); if (j < 0) j = cols.length - 1; }
+  const raw = s + (dy + b.closest('.hvs').scrollTop - hd.sy) / px, max = Math.floor((1439 - l) / PL.step) * PL.step;
+  hd.ns = Math.max(hv.from, Math.min(max, Math.round(raw / PL.step) * PL.step)); hd.j = j;
+  b.style.transform = `translate(${cols[j].getBoundingClientRect().left - cols[i].getBoundingClientRect().left}px,${(hd.ns - s) * px}px)`;
+  b.querySelector('small').textContent = toHM(hd.ns);
+});
+function hoursDrop(e, cancel) {
+  if (!hd || e.pointerId !== hd.id) return;
+  const { b, on, cols, i, j, ns, s } = hd; hd = null;
+  if (!on) return;
+  swJust = Date.now(); b.classList.remove('drag');
+  if (cancel || (i === j && ns === s) || !b.isConnected) { render(true); b.style.transform = ''; return; }
+  const id = b.dataset.id, ds = b.dataset.d, to = cols[j].dataset.slot, t = id && S.tasks[id];
+  if (t) {
+    lastDel = ['tasks', id, t];
+    put('tasks', id, { ...t, date: to, time: toHM(ns), end: t.end ? toHM(ns + toMin(t.end) - toMin(t.time)) : '' });
+    flash(`Spostata a ${GG[parse(to).getDay()].toLowerCase()}, ${toHM(ns)}`, true);
+  } else if (!id) {
+    lastDel = ['days', ds, S.days[ds] || {}];
+    setFx(ds, b.dataset.k, { t: toHM(ns) }); flash(`Alle ${toHM(ns)}, solo per questo giorno`, true);
+  } else render(true);
+}
+app.addEventListener('pointerup', e => hoursDrop(e, false));
+app.addEventListener('pointercancel', e => hoursDrop(e, true));
 
 // ---------- Livello Giorno ----------
 function viewGiorno() {
@@ -505,16 +735,19 @@ function viewGiorno() {
   const late = Object.entries(S.tasks).filter(([, t]) => t.date && lastDay(t) < ds && !t.done).sort((a, b) => lastDay(b[1]).localeCompare(lastDay(a[1])));
   const so = late.length ? `<ul class="sl">${late.slice(0, 2).map(([, t]) => `<li><b>${esc(t.title)}</b><small>${since(lastDay(t), ds)}</small></li>`).join('')}</ul>`
     : '<p class="small mutd" style="margin:0">Niente in sospeso.</p>';
-  // Prepara domani (largo, basso): in evidenza dalle 19:00.
+  // Acqua (piccolo): bicchiere che si riempie, + e − direttamente dal widget.
+  const w = waterOf(ds);
+  const ac = `<div class="wtr">${glassEl(w)}<button class="wbt" data-act="water" data-v="-1" aria-label="Togli un bicchiere"${w ? '' : ' disabled'}>${svg('minus')}</button><button class="wbt plus" data-act="water" data-v="1" aria-label="Aggiungi un bicchiere d'acqua">${svg('plus')}</button></div>`;
+  // Prepara domani (piccolo): in evidenza dalle 19:00.
   const t = addD(d, 1), tr = trainOf(t), topT = S.days[iso(t)]?.top || [], nT = topT.filter(s => s && s.trim()).length;
   const hot = d.getHours() >= 19 && nT < 3;
-  const pdText = `${GG[t.getDay()]}: ${!tr ? 'riposo' : tr.skip ? 'allenamento saltato' : esc(tr.n.toLowerCase()) + ' alle ' + esc(tr.t)}.<br>${nT === 3 ? 'Priorità di domani pronte.' : nT ? `Priorità di domani: ${nT} di 3.` : 'Scegli le 3 priorità.'}`;
+  const pdText = `<b>${!tr ? 'Riposo' : tr.skip ? 'Allenamento saltato' : esc(tr.n.replace(/\s*\(.*\)$/, '')) + ' alle ' + esc(tr.t)}</b><small>${nT === 3 ? 'Priorità pronte' : nT ? `Priorità: ${nT} di 3` : 'Scegli le 3 priorità'}</small>`;
   return widget('a-hab', 'habits', 'habit', 'Abitudini', `<span class="meta">${n} di ${HAB.length}</span>`, habs)
     + widget('a-ag', 'agenda', 'clock', 'Agenda', '', ag)
+    + widget('a-ac', 'water', 'drop', 'Acqua', `<span class="meta num">${w}<small>/${WATER.goal}</small></span>`, ac)
     + widget('a-pr', 'prio', 'list', 'Priorità', '', pr)
     + widget('a-so', 'late', 'hourglass', 'In sospeso', badge(late.length), so)
-    + widget('a-pd' + (hot ? ' hot' : ''), 'tomorrow', 'moon', 'Prepara domani', '',
-      `<div class="pd"><p>${pdText}</p><button class="pill${hot ? ' solid' : ''}" data-act="open" data-p="tomorrow">${nT ? 'Modifica' : 'Inizia'}</button></div>`);
+    + widget('a-pd' + (hot ? ' hot' : ''), 'tomorrow', 'moon', 'Domani', '', `<ul class="sl"><li>${pdText}</li></ul>`);
 }
 
 // Contenuto dei pannelli (tappa 1: le funzioni di sempre; il nuovo aspetto arriva alla tappa 2).
@@ -524,7 +757,21 @@ function panelBody(p) {
     const tr = trainOf(d);
     const trHab = !tr ? 'Oggi riposo: spunta se hai rispettato il piano' : tr.skip ? esc(tr.why) : 'In programma: ' + esc(tr.n) + ' alle ' + esc(tr.t) + (tr.why ? ' (spostato)' : '');
     return ['Abitudini', `<ul class="habits">${HAB.map(([k, l]) => `<li><button class="hab${h[k] ? ' on' : ''}" data-act="hab" data-d="${ds}" data-k="${esc(k)}" aria-pressed="${!!h[k]}">
-      <span class="tick"></span><span class="hl">${esc(l)}${k === 'allen' ? `<small>${trHab}</small>` : ''}</span><span class="streak">${streak(k)}</span></button></li>`).join('')}</ul>`];
+      <span class="tick"></span><span class="hl">${esc(l)}${k === 'allen' ? `<small>${trHab}</small>` : ''}</span><span class="streak">${streak(k)}</span></button></li>`).join('')}</ul>${habitCharts()}`];
+  }
+  if (p === 'ring') {
+    const { parts, f, pct } = ringParts();
+    return ['La tua giornata', `<div class="bigring">${ringSvg(f)}<b>${pct}<small>%</small></b></div>
+      <ul class="rgl">${parts.map(x => `<li><button data-act="open" data-p="${x.p}"><span class="ic">${svg(x.icon)}</span><span class="rn">${x.n}</span><span class="num">${x.of ? `${x.a}<small>/${x.of}</small>` : '—'}</span><span class="stb"><i style="width:${x.of ? Math.min(100, x.a / x.of * 100).toFixed(0) : 0}%"></i></span></button></li>`).join('')}</ul>
+      <p class="hint">Contano le abitudini, le priorità che hai scritto, le attività che finiscono oggi e l'acqua. Gli impegni fissi non contano.</p>`];
+  }
+  if (p === 'water') {
+    const w = waterOf(ds), wk = [...Array(7)].map((_, i) => addD(d, i - 6)), v = wk.map(x => waterOf(iso(x))), top = Math.max(WATER.goal, ...v);
+    const lit = n => (n * WATER.ml / 1000).toLocaleString('it-IT', { maximumFractionDigits: 2 });
+    return ['Acqua', `<div class="wbig">${glassEl(w)}<div><p class="num">${w}<small>/${WATER.goal}</small></p><p class="sub">${lit(w)} litri su ${lit(WATER.goal)}</p>
+      <div class="wtr"><button class="wbt" data-act="water" data-v="-1" aria-label="Togli un bicchiere"${w ? '' : ' disabled'}>${svg('minus')}</button><button class="wbt plus" data-act="water" data-v="1" aria-label="Aggiungi un bicchiere d'acqua">${svg('plus')}</button></div></div></div>
+      <h4>Ultimi 7 giorni, in bicchieri</h4><div class="vb wd7" role="img" aria-label="${wk.map((x, i) => `${GG[x.getDay()]} ${v[i]}`).join(', ')}">${wk.map((x, i) => `<div><em>${v[i] || ''}</em><i class="${v[i] >= WATER.goal ? 'cur' : ''}${v[i] ? '' : ' no'}" style="height:${Math.max(3, v[i] / top * 100).toFixed(0)}%"></i><span>${GS[x.getDay()]}</span></div>`).join('')}</div>
+      <p class="hint">Un bicchiere = ${WATER.ml} ml. Obiettivo e misura si cambiano in config.js.</p>`];
   }
   // Toglie il titolo interno dei vecchi riquadri (il titolo ora è nell'intestazione del pannello).
   const noHead = h => h.replace(/<h2>[^<]*<\/h2>/, '').replace(/^(<section class="card">)?\s*<p class="sub">[^<]*<\/p>/, '$1');
@@ -540,7 +787,7 @@ function panelBody(p) {
   if (p === 'add') {
     const v = cur(), m = addD(monday(d), weekOff * 7);
     const def = sheet && sheet.d ? sheet.d : v === 'mese' && selDay ? selDay : v === 'settimana' && weekOff ? iso(m) : ds;
-    return ['Aggiungi attività', noHead(addForm(def))];
+    return ['Aggiungi attività', noHead(addForm(def, sheet && sheet.t))];
   }
   // --- Settimana ---
   if (p === 'whab') {
@@ -781,7 +1028,7 @@ function calGrid(off, hidden) {
   // Impegni di un giorno: pallini sotto il numero. Quelli su più giorni diventano barre (spanLanes).
   for (const [id, t] of Object.entries(S.tasks)) if (t.date && lastDay(t) === t.date) (byDay[t.date] = byDay[t.date] || []).push({ ...t, rem: isRem(id) });
   const spans = spanLanes(iso(start), iso(addD(start, weeks * 7 - 1)));
-  // Calendario: più scuro = più abitudini; oggi in nero; segni e barre per le attività inserite.
+  // Calendario: più viola = più abitudini; oggi in giallo; segni e barre per le attività inserite.
   const cells = [...Array(weeks * 7)].map((_, i) => {
     const d = addD(start, i), ds = iso(d), inm = d.getMonth() === first.getMonth(), p = inm && ds <= today ? pctDay(ds) : 0;
     const list = inm ? byDay[ds] || [] : [], nd = list.filter(t => t.dl && !t.done).length;
@@ -796,7 +1043,7 @@ function calGrid(off, hidden) {
 function viewMese() {
   const today = iso(new Date()), { mk, days } = monthInfo(), pct = pctOf(days);
   const cal = `<div class="calpager"><div class="trk" style="transform:translateX(-100%)">${[-1, 0, 1].map(o => calGrid(monthOff + o, o !== 0)).join('')}</div></div>
-    <p class="cleg small faint"><span>Più scuro = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk rm"></i>reminder</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
+    <p class="cleg small faint"><span>Più viola = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk rm"></i>reminder</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
   // Scadenze.
   // Nel mese corrente anche le prossime scadenze in arrivo (es. all'inizio del mese dopo).
   const open = Object.entries(S.tasks).filter(([, t]) => t.dl && t.date && !t.done && (t.date.slice(0, 7) === mk || (monthOff === 0 && t.date >= today))).sort((a, b) => a[1].date.localeCompare(b[1].date));
@@ -820,7 +1067,7 @@ function viewMese() {
 }
 
 // Icona e riga di riepilogo di ogni pannello.
-const PANEL_ICON = { habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
+const PANEL_ICON = { ring: 'target', water: 'drop', habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
   whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', someday: 'inbox', review: 'repeat', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', fixed: 'pin' };
 const longDate = d => `${GG[d.getDay()]} ${d.getDate()} ${MM[d.getMonth()]}`;
 const impegni = n => n === 1 ? '1 impegno' : `${n} impegni`;
@@ -832,6 +1079,8 @@ function dayCount(d) {
 function panelSub(p) {
   const d = new Date(), ds = iso(d), days = weekDays(), { first, mk } = monthInfo();
   switch (p) {
+    case 'ring': return longDate(d);
+    case 'water': return waterOf(ds) >= WATER.goal ? 'Obiettivo raggiunto' : `Ne mancano ${WATER.goal - waterOf(ds)}`;
     case 'habits': return `${countDay(ds)} di ${HAB.length} oggi`;
     case 'agenda': return `${longDate(d)} · ${dayCount(d)}`;
     case 'prio': return longDate(d);
@@ -850,8 +1099,7 @@ function panelSub(p) {
     default: return '';
   }
 }
-let sheetAnim = false;   // true solo all'apertura: l'animazione non si ripete a ogni aggiornamento
-function openSheet(s) { sheet = s; sheetAnim = true; render(true); }
+function openSheet(s) { sheet = s; render(true); }
 // Chiude il pannello con l'animazione di discesa (subito se "Riduci movimento" è attivo).
 function closeSheet() {
   const ov = app.querySelector('.ov'), sh = ov && ov.querySelector('.sheet');
@@ -897,8 +1145,9 @@ function sheetView() {
     ${x.ov ? '<div class="row"><button type="button" class="ghost" data-act="fxreset">Ripristina come al solito</button></div>' : ''}
     <div class="row end"><button type="button" class="ghost" data-act="close">Annulla</button></div></form>`;
   }
-  const anim = sheetAnim ? ' anim' : '';
-  return `<div class="ov${anim}" data-act="close" style="top:${sheetTop()}px"><div class="sheet${anim}" role="dialog" aria-modal="true" aria-label="${esc(label)}">${body}</div></div>`;
+  const anim = ' anim';   // il nodo resta lo stesso (vedi morph): l'animazione parte solo quando il pannello nasce
+  const key = [sheet.kind, sheet.p, sheet.id, sheet.k, sheet.d || sheet.ds, sheet.t].join('|');
+  return `<div class="ov${anim}" data-key="${esc(key)}" data-act="close" style="top:${sheetTop()}px"><div class="sheet${anim}" role="dialog" aria-modal="true" aria-label="${esc(label)}">${body}</div></div>`;
 }
 
 function footer() {
@@ -926,15 +1175,36 @@ function pagerView(v) {
   return `<div class="pager"><div class="trk" style="transform:translateX(${-idx * 100}%)">${LEVELS.map(k =>
     `<section class="board ${k}" aria-label="${LEVEL_NAME[k]}"${k === v ? '' : ' inert aria-hidden="true"'}>${VIEWS[k]()}</section>`).join('')}</div></div>`;
 }
+// Aggiorna la pagina cambiando solo ciò che è diverso, invece di ricrearla: così anello, acqua e spunte
+// si animano dal valore vecchio al nuovo, lo scorrimento non salta e il telefono lavora meno.
+function morph(from, to) {
+  const a = [...from.childNodes], b = [...to.childNodes];
+  b.forEach((n, i) => {
+    const o = a[i];
+    if (!o) { from.appendChild(n); return; }
+    if (o.nodeName !== n.nodeName || (n.nodeType === 1 && (o.dataset.key || '') !== (n.dataset.key || ''))) { o.replaceWith(n); return; }
+    if (n.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+    if (o.isEqualNode(n)) return;
+    for (const { name } of [...o.attributes]) if (!n.hasAttribute(name)) { o.removeAttribute(name); if (name === 'checked') o.checked = false; }
+    for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) {
+      o.setAttribute(name, value);
+      if (name === 'value' && 'value' in o) o.value = value;
+      if (name === 'checked') o.checked = true;
+      if (name === 'selected') o.selected = true;
+    }
+    morph(o, n);
+  });
+  for (const o of a.slice(b.length)) o.remove();
+}
+function paint(html) { const t = document.createElement('template'); t.innerHTML = html; morph(app, t.content); }
 function render(force) {
   const a = document.activeElement;
   if (!force && a && app.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) { pending = true; return; }
   pending = false;
   document.body.classList.toggle('out', !user);
-  if (!user) { app.innerHTML = viewLogin(); return; }
+  if (!user) { paint(viewLogin()); return; }
   const v = cur();
-  app.innerHTML = (isDesk() ? deskView() : `<div class="shell">${shellHead(v)}${pagerView(v)}</div>`) + sheetView();
-  sheetAnim = false;
+  paint((isDesk() ? deskView() : `<div class="shell" data-key="tel">${shellHead(v)}${pagerView(v)}</div>`) + sheetView());
 }
 
 // ---------- Eventi ----------
@@ -943,6 +1213,11 @@ app.addEventListener('click', async e => {
   if (Date.now() - swJust < 400) { e.preventDefault(); return; }   // fine di un trascinamento: non è un tocco
   const sa = e.target.closest('.seg a');
   if (sa) { e.preventDefault(); goLevel(LEVELS.indexOf(sa.getAttribute('href').slice(1))); return; }
+  const slot = !sheet && !e.target.closest('[data-act]') && e.target.closest('[data-slot]');
+  if (slot) {   // settimana a orari: clic su uno spazio vuoto
+    const r = slot.getBoundingClientRect(), m = hv.from + Math.floor((e.clientY - r.top) / r.height * (hv.to - hv.from) / 30) * 30;
+    openSheet({ kind: 'panel', p: 'add', d: slot.dataset.slot, t: toHM(Math.min(m, 1410)) }); app.querySelector('form[data-form=task] [name=title]')?.focus(); return;
+  }
   const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT') return;
   const a = b.dataset.act, id = b.dataset.id;
   if (a === 'hab') { const ds = b.dataset.d, h = { ...(S.days[ds]?.h || {}) }; h[b.dataset.k] = !h[b.dataset.k]; popKey = h[b.dataset.k] ? ds + b.dataset.k : ''; setDay(ds, { h }); popKey = ''; }
@@ -950,6 +1225,9 @@ app.addEventListener('click', async e => {
   else if (a === 'add' || a === 'menu') openSheet({ kind: 'panel', p: a });
   else if (a === 'day') { selDay = b.dataset.d; openSheet({ kind: 'panel', p: 'day' }); }
   else if (a === 'addon') { selDay = b.dataset.d; openSheet({ kind: 'panel', p: 'add', d: b.dataset.d }); }
+  else if (a === 'water') setWater(waterOf(iso(new Date())) + +b.dataset.v);
+  else if (a === 'habsel') { habSel = b.dataset.k; render(true); }
+  else if (a === 'dtab') { deskTab = b.dataset.v; try { localStorage.setItem(DESK_KEY, deskTab); } catch (x) {} render(true); }
   else if (a === 'rvchk') reviewToggle(+b.dataset.i);
   else if (a === 'theme') setTheme(b.dataset.v);
   else if (a === 'wk0') { weekOff = 0; render(true); }
@@ -980,6 +1258,11 @@ app.addEventListener('click', async e => {
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'agenda-backup-' + iso(new Date()) + '.json'; link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 2000);
   }
+});
+app.addEventListener('input', e => {
+  const f = e.target.form; if (!f || f.dataset.form !== 'task') return;
+  if (e.target.name !== 'title') e.target.dataset.man = '1';   // campo cambiato a mano: la scrittura veloce non lo tocca più
+  quickFill(f);
 });
 app.addEventListener('change', e => {
   const t = e.target; if (t.dataset.act !== 'top') return;
@@ -1142,7 +1425,7 @@ app.addEventListener('submit', async e => {
     user = r.data.session.user; render(true); loadAll(); pushInit(); return;
   }
   if (f.dataset.form === 'fxtime') { const t = String(fd.get('t') || ''); if (t) { setFx(f.dataset.d, f.dataset.k, { t }); flash('Orario cambiato solo per questo giorno'); } return; }
-  const title = String(fd.get('title') || '').trim(); if (!title) return;
+  const raw = String(fd.get('title') || '').trim(), title = (f.dataset.form === 'task' && parseQuick(raw)?.title) || raw; if (!title) return;
   if (f.dataset.form === 'task' || f.dataset.form === 'edit' || f.dataset.form === 'someday') {
     if (fd.get('rem')) {   // reminder: solo titolo e giorno
       const date = String(fd.get('date') || ''), old = f.dataset.form === 'edit' ? f.dataset.id : null;
@@ -1174,6 +1457,7 @@ app.addEventListener('submit', async e => {
     put('tasks', uid(), { ...v, date, done: false });
   }
   else put('goals', uid(), { title, month: f.dataset.m, area: fd.get('area') || 'pers', done: false });
+  f.reset();   // i pannelli con il modulo restano aperti: si svuota il campo
   flash('Aggiunto');
 });
 tundo.addEventListener('click', () => { if (lastDel) { put(lastDel[0], lastDel[1], lastDel[2]); lastDel = null; toast.classList.remove('show'); } });

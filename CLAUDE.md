@@ -44,21 +44,29 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   se il gesto supera 1/4 di larghezza o è veloce (`swEnd` → `goLevel`), altrimenti torna. Nel Calendario lo
   stesso gesto cambia mese (`calGrid` disegna mese precedente, attuale e successivo; `goMonth`, usato anche
   dalle frecce ‹ ›). Gesto verticale = scorrimento normale. Con "Riduci movimento" niente animazioni.
-  Fluidità su iPhone: durante il movimento la striscia ha la classe `.moving` (niente `backdrop-filter`,
-  colore `--glass-move` quasi uguale al vetro); la durata finale segue la spinta (`slideMs`); a fine gesto
+  Fluidità su iPhone: la durata finale segue la spinta (`slideMs`); a fine gesto
   NON si ridisegna tutto (`lightLevel`/`swapHead` per il livello, solo la pagina Mese per il mese).
 - **Griglia a 2 colonne** (`.board.<livello>` con `grid-template-areas` in `index.html`):
   piccolo 1×1, largo 2×1, alto 1×2, grande 2×2 (solo il Calendario).
+- **Aggiornamento della pagina** (`paint`/`morph`): `render` cambia solo i nodi diversi, non ricrea tutto; così anello, acqua e
+  spunte si animano e lo scorrimento non salta. `data-key` diverso = nodo nuovo (pannelli, viste).
+- **Anello del giorno** (`ringParts`): abitudini + priorità scritte + attività che finiscono oggi + acqua (una voce sola).
+- **Acqua**: `days.h._acqua` (numero, non è un'abitudine); obiettivo in `config.js` → `water`.
+- **Grafici delle abitudini** (`habitCharts`, nel pannello Abitudini del Giorno): 30 giorni, record, 12 settimane, mappa, giorni migliori;
+  si conta dal primo giorno con una spunta (`firstDay`).
+- **Scrittura veloce** (`parseQuick`, `quickFill`): in "Aggiungi attività" riconosce giorno, ora, periodo, area, reminder e scadenza.
+- **Settimana a orari** (`hoursView`, solo computer, scelta in `agenda-vista-pc`): attività trascinabili su giorno e ora, impegni fissi
+  solo sull'ora (salvati in `fx`), clic su uno spazio vuoto = nuova attività.
 - **Giorno** (`viewGiorno`): Abitudini (largo, cerchi spuntabili dal widget, 5 per riga; con più di 5
   abitudini il riquadro scorre in verticale e la riga sotto si intravede), Agenda (alto,
-  linea "adesso", passati barrati), Priorità (piccolo, spuntabili), In sospeso (piccolo,
-  contatore), Prepara domani (largo basso, in evidenza dalle 19 finché le priorità non sono 3).
+  linea "adesso", passati barrati), Acqua (piccolo, + e −), Priorità (piccolo, spuntabili), In sospeso (piccolo,
+  contatore), Domani (piccolo, in evidenza dalle 19 finché le priorità non sono 3).
 - **Settimana** (`viewSett`): Abitudini (griglia pallini con tutte le abitudini: riga dei giorni ferma,
   righe che scorrono, se ne vedono 3 e mezza; percentuale),
   Giorni (alto, impegno principale per giorno: `mainOf`), Allenamenti (fatti/previsti da piano
   in config.js + abitudine `allen`), Prima o poi, Review della settimana (checklist; spunte
   salvate SOLO nel telefono in localStorage `agenda-review-<lunedì>`).
-- **Mese** (`viewMese`): Calendario 2×2 (sfondo più scuro = più abitudini, oggi nero, un
+- **Mese** (`viewMese`): Calendario 2×2 (sfondo più viola = più abitudini, oggi giallo, un
   segno per attività inserita (`dayMarks`: pallino = impegno, lineetta = scadenza aperta, max 4
   e poi "+"; gli impegni fissi non contano; gli impegni su più giorni sono invece una lineetta arrotondata
   in fondo a ogni casella, staccata dalle vicine e sempre alla stessa altezza, `spanLanes`/`spanBars`, al massimo 2 corsie), tocco = pannello del giorno), Scadenze (del mese + in arrivo), Obiettivi
@@ -144,13 +152,11 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - A ogni pubblicazione che cambia `app.js` o `config.js`, aumenta la versione in **tre punti
   uguali**: `VERSION` in `app.js` e i due `?v=` in `index.html`. Senza, l'iPhone può continuare
   a usare i file vecchi (la versione è mostrata in fondo alla pagina per controllarla).
-- Stile **monocromatico** (nero, bianco, grigi; nessun colore, nemmeno per le aree): il nero
-  pieno `--solid` è riservato a cose fatte, linea "adesso", giorno di oggi, contatori e
-  pulsanti principali. Widget, selettore, pulsanti rotondi e pannelli in **vetro**
-  (sfondo semitrasparente + `backdrop-filter: blur`, bordo chiaro, riflesso in alto, ombra
-  morbida, angoli ~24px) su sfondo grigio sfumato. Font Inter. Tutti i colori sono variabili in
-  `:root`, ridefinite per il tema scuro sia in `prefers-color-scheme: dark` sia in
-  `[data-theme=dark]`. Bersagli tattili ≥ 44px; margini con `env(safe-area-inset-*)`.
+- Stile **"notte"** (scelto dall'utente da un video, 25/12/2026): sfondo quasi nero con luce indaco, **lavanda**
+  `--solid` = fatto e pulsanti principali, **giallo crema** `--hi`/`--num` = numeri, livello attivo, oggi, linea "adesso".
+  Titoli e numeri in Barlow Condensed (`--cond`), testo in Inter. Tema scuro predefinito finché l'utente non sceglie; il chiaro usa
+  la stessa famiglia di colori. Le variabili scure sono scritte due volte (`prefers-color-scheme: dark` e `[data-theme=dark]`).
+  Niente `backdrop-filter`: sull'iPhone rendeva i movimenti pesanti. Bersagli tattili ≥ 44px; margini con `env(safe-area-inset-*)`.
 - Prima di pubblicare un cambio d'interfaccia, verifica che i tre livelli stiano in una
   schermata a 390 × 844 e 375 × 812, in chiaro e in scuro (anteprima in `_prova/`), **anche
   simulando i margini dell'iPhone** (padding di `.shell` + 47/34 px e + 50/34 px): nel browser sono zero.

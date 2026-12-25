@@ -21,6 +21,9 @@ window.AGENDA_CONFIG = {
     { k: "cibo", label: "Cibo pulito" }
   ],
 
+  // Acqua: goal = bicchieri al giorno, ml = quanto contiene un bicchiere.
+  water: { goal: 8, ml: 250 },
+
   // Università: giorni (0 = domenica, 1 = lunedì … 6 = sabato) e orari.
   uni: { days: [1, 2, 3, 4, 5], start: "09:00", end: "20:00" },
 
