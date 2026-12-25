@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-25.7';
+const VERSION = '2026-12-25.8';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -166,7 +166,7 @@ async function pushOn() {
     const reg = await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) || await newSub(reg);
     await saveSub(sub);
-    pushState = 'on'; render(true); flash('Promemoria attivati: ogni sera alle 21:30');
+    pushState = 'on'; render(true); flash('Notifiche attivate');
   } catch (e) { console.error(e); flash('Attivazione non riuscita: ' + String((e && (e.message || e.name)) || e).slice(0, 90), false, 8000); }
 }
 async function pushTest() {
@@ -176,6 +176,7 @@ async function pushTest() {
   if (data && data.errors && data.errors.length && !data.sent) { flash('Prova non riuscita: ' + String(data.errors[0]).slice(0, 90), false, 8000); return; }
   flash(data && data.sent ? 'Inviata: arriva tra pochi secondi' : 'Nessun dispositivo iscritto');
 }
+const pushList = `<ul class="plist"><li><b>21:30</b> cosa c’è domani</li><li><b>15:00 e 20:30</b> a che punto sei con l’acqua</li><li><b>9:00</b> scadenze tra 3 giorni</li><li><b>Un’ora prima</b> delle attività con un orario</li></ul>`;
 // Riquadro visibile finché i promemoria non sono attivi (con la spiegazione se non si può).
 function pushCard() {
   if (pushState === 'on' || pushState === 'unknown') return '';
@@ -183,7 +184,7 @@ function pushCard() {
   const why = pushState === 'denied' ? 'Le notifiche sono bloccate: riattivale in Impostazioni → Notifiche → Agenda, poi riapri l’app.'
     : pushState === 'unsupported' ? (inSafari ? 'Sei in Safari: apri l’agenda dall’icona sulla schermata Home per attivarli.'
       : 'Qui le notifiche non sono disponibili. Su iPhone servono iOS 16.4 o successivo e l’agenda aperta dall’icona sulla schermata Home.') : '';
-  return `<section class="card"><h2>Promemoria serale</h2><p class="sub">Ogni sera alle 21:30 una notifica con le attività in sospeso e le priorità di domani.</p>
+  return `<section class="card"><h2>Notifiche</h2>${pushList}
   ${why ? `<p class="hint">${why}</p>` : '<div class="row"><button class="primary" data-act="pushon">Attiva promemoria</button></div>'}</section>`;
 }
 
@@ -977,7 +978,7 @@ function panelBody(p) {
       <p class="hint">Si cambiano in config.js. Per saltarne o spostarne uno solo un giorno usa ⋯ nell'agenda di quel giorno.</p>`];
   }
   if (p === 'menu') {
-    const pr = pushState === 'on' ? '<section class="card"><h2>Promemoria serale</h2><p class="sub">Attivi: ogni sera alle 21:30.</p><div class="row"><button class="ghost" data-act="pushtest">Invia notifica di prova</button></div></section>' : pushCard();
+    const pr = pushState === 'on' ? '<section class="card"><h2>Notifiche</h2><p class="sub">Attive:</p>${pushList}<div class="row"><button class="ghost" data-act="pushtest">Invia notifica di prova</button></div></section>' : pushCard();
     const th = getTheme();
     const tema = `<section class="card"><h2>Tema</h2><div class="tseg" role="group" aria-label="Tema">${[['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([k, l]) =>
       `<button data-act="theme" data-v="${k}" aria-pressed="${th === k}">${l}</button>`).join('')}</div>

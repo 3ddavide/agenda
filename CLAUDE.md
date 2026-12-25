@@ -18,7 +18,7 @@ non dare per scontato che conosca la programmazione e spiega cosa stai per fare 
 - `manifest.webmanifest` (display standalone, percorsi relativi `./`) e `sw.js` (service worker:
   mostra le notifiche push e apre l'app al tocco; volutamente SENZA cache, così ogni push su
   GitHub arriva subito).
-- `supabase/functions/promemoria/index.ts`: Edge Function che invia la notifica serale
+- `supabase/functions/promemoria/index.ts`: Edge Function che invia le notifiche
   (cifratura Web Push RFC 8291 e firma VAPID scritte a mano con WebCrypto, nessuna libreria).
   Si incolla dal sito di Supabase (Edge Functions → editor) con **Verify JWT disattivato**:
   l'autorizzazione è dentro la funzione.
@@ -95,18 +95,24 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - **Impostazioni (⋯):** tema Automatico / Chiaro / Scuro (localStorage `agenda-tema`, imposta
   `data-theme` su `<html>`), promemoria (attiva / notifica di prova), backup, esci, versione.
 
-## Promemoria serale (notifiche push)
+## Notifiche push
 
-- Ogni sera alle **21:30 ora italiana**: "Prepara domani" con il numero di attività in sospeso,
-  oppure, se le priorità di domani sono già scritte, un promemoria per le abitudini.
+- **Solo queste quattro** (scelta dell'utente), testi in `index.ts` (`msgSera`, `msgAcqua`, `msgScadenze`, `msgImpegni`):
+  - **21:30** cosa c'è domani, scadenze e reminder di domani, cosa manca stasera; di domenica anche il riassunto della settimana;
+  - **15:00 e 20:30** acqua: bicchieri bevuti e ritmo (stesso calcolo di `waterPage`); niente se l'obiettivo è raggiunto;
+  - **9:00** scadenze che cadono tra 3 giorni;
+  - **un'ora prima** delle attività con un orario inserite a mano (mai università, laboratorio, allenamenti fissi).
+- La funzione legge gli orari fissi da `config.js` pubblicato (come testo, con JSON5: mai eseguito) e contiene una **copia identica**
+  di `dayPlan` e funzioni collegate: se cambiano in `app.js` vanno ricopiate in `index.ts` e la funzione va ripubblicata.
+  Controllo: `_prova/build-notifiche.sh` → `notifiche.html` (`avvia()`, `F.chiama(ora)`) esegue la funzione vera con dati finti.
 - Nell'app: nelle Impostazioni (⋯) "Attiva promemoria" (con un pallino sul ⋯ finché non
   sono attivi) e "Invia notifica di prova". Su iPhone funziona solo aprendo l'agenda
   dall'icona Home (iOS 16.4+).
 - Chiave VAPID **pubblica** in `config.js` (`vapidPublicKey`) e in `index.ts` (devono coincidere);
   la **privata** SOLO nel segreto `VAPID_PRIVATE_KEY` di Supabase (Edge Functions → Secrets).
-- Programmazione (`supabase/migrazione_promemoria_cron.sql`): pg_cron lavora in UTC, quindi due
-  job (19:30 e 20:30 UTC) chiamano la funzione con `{"mode":"cron"}`; la funzione invia solo se
-  in Italia sono le 21 → una notifica al giorno, anche al cambio dell'ora legale.
+- Programmazione (`supabase/migrazione_notifiche.sql`, sostituisce i due job di `migrazione_promemoria_cron.sql`): un job ogni 5 minuti
+  chiama la funzione con `{"mode":"cron"}`; è lei a decidere in base all'ora italiana, quindi l'ora legale si gestisce da sola.
+  Ordine obbligato: prima la funzione, poi l'SQL.
 - La chiamata da pg_cron è protetta dall'intestazione `x-cron-secret`: il codice è generato nel
   Vault (`promemoria_cron`) e letto con `public.promemoria_secret()` (solo `service_role`).
 - `{"mode":"test"}` (pulsante di prova) richiede il login dell'utente e invia solo a lui.
@@ -180,5 +186,3 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 
 - Review della domenica: leggere le abitudini della settimana da Supabase,
   riassumere cosa ha funzionato e proporre la settimana successiva.
-- Briefing serale: in parte fatto (notifica delle 21:30 + riquadro "Prepara domani" dopo le 19);
-  si potrebbero aggiungere al testo gli impegni fissi di domani.
