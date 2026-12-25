@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-25.1';
+const VERSION = '2026-12-25.2';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -70,7 +70,7 @@ function setDay(ds, patch, quiet) { put('days', ds, { ...(S.days[ds] || {}), ...
 const RECOVER = 'agenda-recupero-1';
 function mergeDay(a, b) {
   const h = { ...(a.h || {}) };
-  for (const [k, v] of Object.entries(b.h || {})) if (v) h[k] = typeof v === 'number' ? Math.max(v, h[k] || 0) : true;
+  for (const [k, v] of Object.entries(b.h || {})) if (v) h[k] = typeof v === 'number' ? Math.max(v, h[k] || 0) : Array.isArray(v) ? (v.length > (h[k] || []).length ? v : h[k]) : true;
   const src = (b.top || []).some(x => x) ? b : a, r = { h };
   if (src.top) r.top = src.top;
   if (src.topd) r.topd = src.topd;
@@ -349,7 +349,18 @@ function streak(k) {
 // Non è un'abitudine: percentuali e grafici guardano solo le chiavi di config.js.
 const WATER = { goal: 8, ml: 250, ...(C.water || {}) };
 const waterOf = ds => Number(S.days[ds]?.h?._acqua) || 0;
-function setWater(n) { const ds = iso(new Date()); setDay(ds, { h: { ...(S.days[ds]?.h || {}), _acqua: Math.max(0, Math.min(30, n)) } }); }
+// "_acquao" = l'ora di ogni bicchiere segnato oggi ("HH:MM"), per il grafico "Quando bevi".
+function setWater(n, ds = iso(new Date())) {
+  const h = { ...(S.days[ds]?.h || {}) }, now = new Date();
+  n = Math.max(0, Math.min(30, n));
+  if (ds === iso(now)) {
+    const t = [...(h._acquao || [])].slice(0, n), add = n - waterOf(ds);
+    for (let i = 0; i < add; i++) t.push(toHM(now.getHours() * 60 + now.getMinutes()));
+    h._acquao = t;
+  }
+  h._acqua = n;
+  setDay(ds, { h });
+}
 // Cosa conta nell'anello: abitudini, priorità scritte, attività che finiscono oggi, acqua (vale come una voce).
 function ringParts() {
   const ds = iso(new Date()), day = S.days[ds] || {}, top = day.top || [], topd = day.topd || [];
@@ -750,6 +761,68 @@ function viewGiorno() {
     + widget('a-pd' + (hot ? ' hot' : ''), 'tomorrow', 'moon', 'Domani', '', `<ul class="sl"><li>${pdText}</li></ul>`);
 }
 
+// ---------- Schermate intere ----------
+// Alcuni riquadri aprono una schermata vera (sheet.kind = 'page') invece del pannello: comandi, grafici e
+// statistiche. Per aggiungerne una: una voce in PAGES con titolo e funzione. Per ora solo l'acqua.
+const PAGES = { water: ['Acqua', waterPage] };
+let waterRange = '7', waterSel = '';   // periodo del grafico e barra scelta
+const litri = n => (n * WATER.ml / 1000).toLocaleString('it-IT', { maximumFractionDigits: 2 });
+const bicch = n => n === 1 ? '1 bicchiere' : `${String(n).replace('.', ',')} bicchieri`;
+const r1 = n => Math.round(n * 10) / 10;
+function waterPage() {
+  const now = new Date(), today = iso(now), w = waterOf(today), G = WATER.goal;
+  // Al passo: l'obiettivo diviso in modo uniforme tra le 8 e le 22.
+  const exp = Math.floor(G * Math.max(0, Math.min(1, (now.getHours() + now.getMinutes() / 60 - 8) / 14)));
+  const msg = w >= G ? 'Obiettivo raggiunto' : w >= exp ? `Sei al passo, ne mancano ${G - w}` : `Per essere al passo a quest'ora: ${exp}`;
+  const hero = `<section class="pcard lit whero"><div class="tank" aria-hidden="true"><i style="transform:translateY(${(100 - Math.min(1, w / G) * 100).toFixed(1)}%)"><svg viewBox="0 0 200 12" preserveAspectRatio="none"><path d="M0 6q12.5-6 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0V12H0z"/></svg></i></div>
+    <div class="wtx"><p class="num">${w}<small>/${G}</small></p><p class="wl">${litri(w)} litri su ${litri(G)}</p><p class="wm" aria-live="polite">${msg}</p>
+      <div class="wtr"><button class="wbt" data-act="water" data-v="-1" aria-label="Togli un bicchiere"${w ? '' : ' disabled'}>${svg('minus')}</button><button class="wbt plus" data-act="water" data-v="1" aria-label="Aggiungi un bicchiere d'acqua">${svg('plus')}</button></div></div>
+    <div class="drops" role="group" aria-label="Segna direttamente quanti bicchieri">${[...Array(G)].map((_, i) => `<button class="${i < w ? 'on' : ''}" data-act="waterset" data-v="${i + 1}" aria-label="Segna ${bicch(i + 1)}">${svg('drop')}</button>`).join('')}</div></section>`;
+  // Giorni segnati: quelli senza nemmeno un bicchiere non contano (probabilmente non hai usato l'app).
+  const rec = Object.keys(S.days).filter(ds => ds <= today && waterOf(ds) > 0).sort(), past = rec.filter(ds => ds < today);
+  const d30 = past.filter(ds => ds >= iso(addD(now, -30))), avg = l => l.length ? l.reduce((a, ds) => a + waterOf(ds), 0) / l.length : null;
+  const met = ds => waterOf(ds) >= G, m30 = avg(d30), ok30 = d30.filter(met).length;
+  let run = 0, best = 0, prev = '';
+  for (const ds of rec) { if (ds === today && !met(ds)) break; run = met(ds) ? (prev && daysBetween(prev, ds) === 1 ? run + 1 : 1) : 0; best = Math.max(best, run); prev = ds; }
+  if (!prev || daysBetween(prev, today) > 1) run = 0;
+  const gg = n => n === 1 ? 'giorno' : 'giorni';
+  const kpi = `<div class="kpis"><div><b>${m30 === null ? '—' : String(r1(m30)).replace('.', ',')}</b><span>bicchieri al giorno, in media</span></div>
+    <div><b>${d30.length ? ok30 : '—'}${d30.length ? `<small class="of">/${d30.length}</small>` : ''}</b><span>giorni con obiettivo raggiunto</span></div>
+    <div><b>${run}</b><span>${gg(run)} di fila, record ${best}</span></div></div>`;
+  // Grafico principale
+  const dm = d => `${d.getDate()}/${d.getMonth() + 1}`;
+  let bars;
+  if (waterRange === '12') bars = [...Array(12)].map((_, i) => {
+    const m = addD(monday(now), (i - 11) * 7), l = [...Array(7)].map((_, j) => iso(addD(m, j))).filter(ds => ds <= today && waterOf(ds) > 0), v = avg(l);
+    return { k: iso(m), v: v === null ? 0 : r1(v), x: i % 3 === 2 ? dm(m) : '', full: `Settimana del ${m.getDate()} ${MM[m.getMonth()]}`, wk: 1 };
+  });
+  else { const n = +waterRange; bars = [...Array(n)].map((_, i) => { const d = addD(now, i - n + 1), ds = iso(d); return { k: ds, v: waterOf(ds), x: n === 7 ? GS[d.getDay()] : (n - 1 - i) % 7 === 0 ? dm(d) : '', full: ds === today ? 'Oggi' : longDate(d) }; }); }
+  const top = Math.max(G, ...bars.map(b => b.v)) * 1.04, sel = bars.find(b => b.k === waterSel) || bars[bars.length - 1], day = !sel.wk && sel.k !== today;
+  const num = v => String(v).replace('.', ',');
+  const read = `<div class="wread"><p aria-live="polite"><b>${sel.full}</b><span>${sel.v ? `${bicch(sel.v)}${sel.wk ? ' al giorno' : ''}, ${litri(sel.v)} litri` : 'niente segnato'}</span></p>
+    ${day ? `<button class="wbt" data-act="water" data-v="-1" data-d="${sel.k}" aria-label="Togli un bicchiere a ${sel.full}"${sel.v ? '' : ' disabled'}>${svg('minus')}</button><button class="wbt" data-act="water" data-v="1" data-d="${sel.k}" aria-label="Aggiungi un bicchiere a ${sel.full}">${svg('plus')}</button>` : ''}</div>`;
+  const chart = `<section class="pcard"><h2>Quanto bevi</h2><div class="tseg" role="group" aria-label="Periodo">${[['7', '7 giorni'], ['30', '30 giorni'], ['12', '12 sett.']].map(([k, l]) => `<button data-act="waterrange" data-v="${k}" aria-pressed="${k === waterRange}">${l}</button>`).join('')}</div>
+    ${read}<div class="wc" data-key="c${waterRange}"><span class="goal" style="bottom:${(G / top * 100).toFixed(1)}%"><em>obiettivo ${G}</em></span>${bars.map(b => `<button data-act="watersel" data-k="${b.k}" aria-pressed="${b === sel}" aria-label="${b.full}: ${b.v ? num(b.v) + ' bicchieri' : 'niente'}"><i class="${b.v >= G ? 'met' : ''}${b.v ? '' : ' no'}" style="height:${Math.max(1.5, b.v / top * 100).toFixed(1)}%"></i></button>`).join('')}</div>
+    <div class="wx" aria-hidden="true">${bars.map(b => `<span>${b.x}</span>`).join('')}</div>
+    <p class="hint">Tocca una barra per leggerla. Se hai dimenticato un giorno passato, correggilo con + e −.</p></section>`;
+  // Righe orizzontali: giorni della settimana e momenti della giornata
+  const hb = (rows, mx, txt) => `<ul class="hbs">${rows.map(([n, v]) => `<li><span>${n}</span><div><i style="transform:scaleX(${(mx ? (v || 0) / mx : 0).toFixed(3)})"></i></div><b>${v === null ? '—' : txt(v)}</b></li>`).join('')}</ul>`;
+  const last84 = past.filter(ds => ds >= iso(addD(now, -84)));
+  const wd = [1, 2, 3, 4, 5, 6, 0].map(g => { const v = avg(last84.filter(ds => parse(ds).getDay() === g)); return [GS[g], v === null ? null : r1(v)]; });
+  const byDay = `<section class="pcard"><h2>In quali giorni bevi di più</h2>${last84.length >= 7 ? hb(wd, Math.max(...wd.map(x => x[1] || 0)), num) + '<p class="hint">Media di bicchieri, ultime 12 settimane.</p>' : `<p class="sub">Servono 7 giorni segnati: per ora ${last84.length}.</p>`}</section>`;
+  const tds = rec.filter(ds => S.days[ds].h._acquao?.length), hrs = tds.slice(-30).flatMap(ds => S.days[ds].h._acquao.map(t => +t.slice(0, 2)));
+  const part = f => Math.round(hrs.filter(f).length / hrs.length * 100);
+  const when = `<section class="pcard"><h2>Quando bevi</h2>${tds.length >= 3 ? hb([['Mattina', part(h => h < 12)], ['Pomeriggio', part(h => h >= 12 && h < 18)], ['Sera', part(h => h >= 18)]], 100, v => v + '%') + '<p class="hint">Conta l’ora in cui segni il bicchiere.</p>' : `<p class="sub">L’app ha iniziato a segnare l’ora di ogni bicchiere. Il grafico compare dopo 3 giorni: per ora ${tds.length}.</p>`}</section>`;
+  const l60 = past.filter(ds => ds >= iso(addD(now, -60))), a1 = l60.filter(met), a0 = l60.filter(ds => !met(ds)), hm = l => Math.round(l.reduce((a, ds) => a + pctDay(ds), 0) / l.length * 100);
+  const link = `<section class="pcard"><h2>Acqua e abitudini</h2>${a1.length >= 5 && a0.length >= 5 ? hb([['Obiettivo sì', hm(a1)], ['Obiettivo no', hm(a0)]], 100, v => v + '%') + '<p class="hint">Abitudini completate nei giorni in cui raggiungi l’obiettivo d’acqua e in quelli in cui non lo raggiungi, ultimi 60 giorni.</p>' : '<p class="sub">Confronta le abitudini nei giorni in cui bevi abbastanza e negli altri. Servono almeno 5 giorni per tipo.</p>'}</section>`;
+  return `<div class="pgrid"><div class="pcol">${hero}<section class="pcard"><h2>Ultimi 30 giorni</h2>${kpi}</section></div><div class="pcol">${chart}${byDay}${when}${link}</div></div>
+    <p class="hint center">Un bicchiere = ${WATER.ml} ml. Medie e obiettivi non contano oggi né i giorni in cui non hai segnato niente.</p>`;
+}
+function pageView() {
+  const [title, fn] = PAGES[sheet.p];
+  return `<div class="page" data-key="page-${sheet.p}" role="dialog" aria-modal="true" aria-label="${title}"><header class="phd"><button class="rbtn glass" data-act="close" aria-label="Indietro">${svg('left')}</button><div class="tx"><h1>${title}</h1><p>${longDate(new Date())}</p></div></header>${fn()}</div>`;
+}
+
 // Contenuto dei pannelli (tappa 1: le funzioni di sempre; il nuovo aspetto arriva alla tappa 2).
 function panelBody(p) {
   const d = new Date(), ds = iso(d), day = S.days[ds] || {}, h = day.h || {};
@@ -764,14 +837,6 @@ function panelBody(p) {
     return ['La tua giornata', `<div class="bigring">${ringSvg(f)}<b>${pct}<small>%</small></b></div>
       <ul class="rgl">${parts.map(x => `<li><button data-act="open" data-p="${x.p}"><span class="ic">${svg(x.icon)}</span><span class="rn">${x.n}</span><span class="num">${x.of ? `${x.a}<small>/${x.of}</small>` : '—'}</span><span class="stb"><i style="width:${x.of ? Math.min(100, x.a / x.of * 100).toFixed(0) : 0}%"></i></span></button></li>`).join('')}</ul>
       <p class="hint">Contano le abitudini, le priorità che hai scritto, le attività che finiscono oggi e l'acqua. Gli impegni fissi non contano.</p>`];
-  }
-  if (p === 'water') {
-    const w = waterOf(ds), wk = [...Array(7)].map((_, i) => addD(d, i - 6)), v = wk.map(x => waterOf(iso(x))), top = Math.max(WATER.goal, ...v);
-    const lit = n => (n * WATER.ml / 1000).toLocaleString('it-IT', { maximumFractionDigits: 2 });
-    return ['Acqua', `<div class="wbig">${glassEl(w)}<div><p class="num">${w}<small>/${WATER.goal}</small></p><p class="sub">${lit(w)} litri su ${lit(WATER.goal)}</p>
-      <div class="wtr"><button class="wbt" data-act="water" data-v="-1" aria-label="Togli un bicchiere"${w ? '' : ' disabled'}>${svg('minus')}</button><button class="wbt plus" data-act="water" data-v="1" aria-label="Aggiungi un bicchiere d'acqua">${svg('plus')}</button></div></div></div>
-      <h4>Ultimi 7 giorni, in bicchieri</h4><div class="vb wd7" role="img" aria-label="${wk.map((x, i) => `${GG[x.getDay()]} ${v[i]}`).join(', ')}">${wk.map((x, i) => `<div><em>${v[i] || ''}</em><i class="${v[i] >= WATER.goal ? 'cur' : ''}${v[i] ? '' : ' no'}" style="height:${Math.max(3, v[i] / top * 100).toFixed(0)}%"></i><span>${GS[x.getDay()]}</span></div>`).join('')}</div>
-      <p class="hint">Un bicchiere = ${WATER.ml} ml. Obiettivo e misura si cambiano in config.js.</p>`];
   }
   // Toglie il titolo interno dei vecchi riquadri (il titolo ora è nell'intestazione del pannello).
   const noHead = h => h.replace(/<h2>[^<]*<\/h2>/, '').replace(/^(<section class="card">)?\s*<p class="sub">[^<]*<\/p>/, '$1');
@@ -1067,7 +1132,7 @@ function viewMese() {
 }
 
 // Icona e riga di riepilogo di ogni pannello.
-const PANEL_ICON = { ring: 'target', water: 'drop', habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
+const PANEL_ICON = { ring: 'target', habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
   whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', someday: 'inbox', review: 'repeat', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', fixed: 'pin' };
 const longDate = d => `${GG[d.getDay()]} ${d.getDate()} ${MM[d.getMonth()]}`;
 const impegni = n => n === 1 ? '1 impegno' : `${n} impegni`;
@@ -1080,7 +1145,6 @@ function panelSub(p) {
   const d = new Date(), ds = iso(d), days = weekDays(), { first, mk } = monthInfo();
   switch (p) {
     case 'ring': return longDate(d);
-    case 'water': return waterOf(ds) >= WATER.goal ? 'Obiettivo raggiunto' : `Ne mancano ${WATER.goal - waterOf(ds)}`;
     case 'habits': return `${countDay(ds)} di ${HAB.length} oggi`;
     case 'agenda': return `${longDate(d)} · ${dayCount(d)}`;
     case 'prio': return longDate(d);
@@ -1099,9 +1163,26 @@ function panelSub(p) {
     default: return '';
   }
 }
-function openSheet(s) { sheet = s; render(true); }
+function openSheet(s) {
+  if (s.kind === 'panel' && PAGES[s.p]) { s = { kind: 'page', p: s.p }; waterSel = ''; waterRange = '7'; }
+  sheet = s; render(true);
+  if (s.kind === 'page') app.querySelector('.page [data-act=close]')?.focus({ preventScroll: true });
+}
+// Schermata intera: esce verso destra e la pagina sotto torna al suo posto.
+const PAGE_MS = 340;
+function closePage(ms = PAGE_MS) {
+  const pg = app.querySelector('.page'), sh = app.querySelector('.shell'), p = sheet.p;
+  const end = () => { sheet = null; render(true); app.querySelector(`.w[data-p="${p}"]`)?.focus({ preventScroll: true }); };
+  if (!pg || !ms || REDUCE.matches) return end();
+  if (pg.dataset.out) return;
+  pg.dataset.out = '1';
+  pg.style.animation = 'none'; pg.style.transition = `transform ${ms}ms ${EASE}`; pg.style.transform = 'translateX(100%)';
+  if (sh) { sh.style.transition = `transform ${ms}ms ${EASE}`; sh.style.transform = 'none'; }
+  setTimeout(() => { if (pg.isConnected) end(); }, ms);
+}
 // Chiude il pannello con l'animazione di discesa (subito se "Riduci movimento" è attivo).
 function closeSheet() {
+  if (sheet?.kind === 'page') return closePage();
   const ov = app.querySelector('.ov'), sh = ov && ov.querySelector('.sheet');
   if (!sh || matchMedia('(prefers-reduced-motion: reduce)').matches) { sheet = null; render(true); return; }
   // Sul computer il pannello è laterale ed esce verso destra.
@@ -1116,6 +1197,7 @@ const sheetHead = (icon, title, sub) => `<div class="grab" aria-hidden="true"></
 // Pannello che si apre dal basso (widget, +, ⋯, modifica attività, opzioni impegni fissi).
 function sheetView() {
   if (!sheet) return '';
+  if (sheet.kind === 'page') return pageView();
   let body = '', label = '';
   if (sheet.kind === 'panel') {
     const [title, html] = panelBody(sheet.p);
@@ -1205,6 +1287,8 @@ function render(force) {
   if (!user) { paint(viewLogin()); return; }
   const v = cur();
   paint((isDesk() ? deskView() : `<div class="shell" data-key="tel">${shellHead(v)}${pagerView(v)}</div>`) + sheetView());
+  const sh = app.querySelector('.shell'), under = sheet?.kind === 'page';   // sotto una schermata intera la pagina non si tocca
+  if (sh) { sh.inert = under; sh.classList.toggle('under', under); }
 }
 
 // ---------- Eventi ----------
@@ -1225,7 +1309,10 @@ app.addEventListener('click', async e => {
   else if (a === 'add' || a === 'menu') openSheet({ kind: 'panel', p: a });
   else if (a === 'day') { selDay = b.dataset.d; openSheet({ kind: 'panel', p: 'day' }); }
   else if (a === 'addon') { selDay = b.dataset.d; openSheet({ kind: 'panel', p: 'add', d: b.dataset.d }); }
-  else if (a === 'water') setWater(waterOf(iso(new Date())) + +b.dataset.v);
+  else if (a === 'water') { const ds = b.dataset.d || iso(new Date()); setWater(waterOf(ds) + +b.dataset.v, ds); }
+  else if (a === 'waterset') { const n = +b.dataset.v; setWater(waterOf(iso(new Date())) === n ? n - 1 : n); }   // toccare l'ultima goccia piena la toglie
+  else if (a === 'waterrange') { waterRange = b.dataset.v; waterSel = ''; render(true); }
+  else if (a === 'watersel') { waterSel = b.dataset.k; render(true); }
   else if (a === 'habsel') { habSel = b.dataset.k; render(true); }
   else if (a === 'dtab') { deskTab = b.dataset.v; try { localStorage.setItem(DESK_KEY, deskTab); } catch (x) {} render(true); }
   else if (a === 'rvchk') reviewToggle(+b.dataset.i);
@@ -1343,13 +1430,13 @@ function lightLevel() {
 function goLevel(to, ms) {
   to = Math.max(0, Math.min(LEVELS.length - 1, to));
   const pg = document.querySelector('.pager'), trk = pg && pg.querySelector(':scope > .trk'), same = LEVELS[to] === cur();
-  if (!trk) { if (!same) location.hash = LEVELS[to]; return; }
+  if (!trk) { if (!same) location.replace('#' + LEVELS[to]); return; }
   if (ms === undefined) ms = REDUCE.matches ? 0 : SLIDE_MS;
   pg.classList.add('moving');
   segTo(to, ms);
   slideTo(trk, -to * 100, () => {
     pg.classList.remove('moving');
-    if (!same) { quietHash = !sheet; location.hash = LEVELS[to]; }
+    if (!same) { quietHash = !sheet; location.replace('#' + LEVELS[to]); }
   }, ms);
 }
 function goMonth(dir, ms) {
@@ -1413,6 +1500,39 @@ function swEnd(e, cancel) {
 }
 app.addEventListener('pointerup', e => swEnd(e, false));
 app.addEventListener('pointercancel', e => swEnd(e, true));
+// Schermata intera: trascinando verso destra si torna indietro, come sull'iPhone.
+let pgd = null;
+app.addEventListener('pointerdown', e => {
+  const pg = e.pointerType !== 'mouse' && sheet?.kind === 'page' && e.target.closest('.page');
+  if (pg && !pgd && !pg.dataset.out) pgd = { pg, id: e.pointerId, x: e.clientX, y: e.clientY, on: false, pts: [] };
+});
+app.addEventListener('pointermove', e => {
+  if (!pgd || e.pointerId !== pgd.id) return;
+  const dx = e.clientX - pgd.x, dy = e.clientY - pgd.y, { pg } = pgd;
+  if (!pgd.on) {
+    if (dx < -10 || (Math.abs(dy) > 10 && Math.abs(dy) >= dx)) { pgd = null; return; }
+    if (dx < 10) return;
+    pgd.on = true; pgd.x = e.clientX; pgd.w = pg.clientWidth; pgd.sh = app.querySelector('.shell');
+    pg.style.animation = 'none'; pg.style.transition = 'none'; if (pgd.sh) pgd.sh.style.transition = 'none';
+    try { pg.setPointerCapture(e.pointerId); } catch (x) {}
+    return;
+  }
+  const d = pgd.d = Math.max(0, dx);
+  pgd.pts.push([e.timeStamp, e.clientX]); if (pgd.pts.length > 5) pgd.pts.shift();
+  pg.style.transform = `translateX(${d}px)`;
+  if (pgd.sh) pgd.sh.style.transform = `translateX(${(-22 * (1 - d / pgd.w)).toFixed(2)}%)`;
+});
+function pgEnd(e, cancel) {
+  if (!pgd || e.pointerId !== pgd.id) return;
+  const { pg, sh, on, d = 0, w, pts } = pgd; pgd = null;
+  if (!on) return;
+  swJust = Date.now();
+  const v = pts.length > 1 ? (pts[pts.length - 1][1] - pts[0][1]) / Math.max(1, pts[pts.length - 1][0] - pts[0][0]) : 0;
+  if (!cancel && (d > w / 3 || (d > 30 && v > 0.35))) return closePage(slideMs(w - d, v));
+  for (const el of [pg, sh]) if (el) { el.style.transition = `transform 260ms ${EASE}`; el.style.transform = ''; }
+}
+app.addEventListener('pointerup', e => pgEnd(e, false));
+app.addEventListener('pointercancel', e => pgEnd(e, true));
 app.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, fd = new FormData(f);

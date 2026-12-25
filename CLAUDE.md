@@ -52,6 +52,11 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   spunte si animano e lo scorrimento non salta. `data-key` diverso = nodo nuovo (pannelli, viste).
 - **Anello del giorno** (`ringParts`): abitudini + priorità scritte + attività che finiscono oggi + acqua (una voce sola).
 - **Acqua**: `days.h._acqua` (numero, non è un'abitudine); obiettivo in `config.js` → `water`.
+  `days.h._acquao` = ora di ogni bicchiere segnato oggi (["HH:MM"]), per il grafico "Quando bevi".
+- **Schermate intere** (`PAGES`, `pageView`, `sheet.kind = 'page'`): toccando il widget si apre una schermata vera (entra da
+  destra; si chiude con ‹, Esc o trascinando verso destra) con comandi, grafici e statistiche. Per ora solo **Acqua**
+  (`waterPage`); se piace all'utente si estende agli altri widget, che intanto usano ancora i pannelli.
+  I livelli cambiano con `location.replace`, così non riempiono la cronologia.
 - **Grafici delle abitudini** (`habitCharts`, nel pannello Abitudini del Giorno): 30 giorni, record, 12 settimane, mappa, giorni migliori;
   si conta dal primo giorno con una spunta (`firstDay`).
 - **Scrittura veloce** (`parseQuick`, `quickFill`): in "Aggiungi attività" riconosce giorno, ora, periodo, area, reminder e scadenza.
