@@ -142,26 +142,15 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .rgl button{width:100%;display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;padding:11px 0;border:0;background:none;text-align:left;cursor:pointer}
 .rgl .rn{font-weight:600}.rgl .num{font-size:22px}.rgl .stb{grid-column:1/-1;margin:0}
 /* Grafici */
-.sheet h3.sec{margin:20px 0 10px;font-size:18px;font-weight:800}
-.sheet h4{margin:18px 0 8px;font-size:13px;font-weight:600;color:var(--mut)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{min-height:44px;padding:0 13px;border-radius:22px;border:1px solid var(--stroke);background:var(--chip);color:var(--mut);font-weight:600;font-size:14px;cursor:pointer;transition:background .2s,color .2s}
 .chips button[aria-pressed=true]{background:var(--hi);border-color:var(--hi);color:var(--onhi)}
 .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
 .kpis div{padding:11px 10px;border-radius:16px;background:var(--glass-hi)}
 .kpis b{display:block;font:700 32px/1 var(--cond);color:var(--num)}.kpis span{display:block;margin-top:5px;font-size:12px;line-height:1.25;color:var(--mut)}.kpis small{display:block;margin-top:4px;font-size:11.5px;line-height:1.25;color:var(--ink)}
-.vb{display:flex;gap:4px;height:132px}.vb.wd7{gap:9px;height:118px}
-.vb>div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;text-align:center}
-.vb i{display:block;flex:0 1 auto;border-radius:5px 5px 2px 2px;background:var(--solid);opacity:.5;transition:height .5s cubic-bezier(.2,.8,.2,1)}
-.vb i.cur{opacity:1}.vb i.no{opacity:.18}
-.vb em{flex:none;font:600 13px/16px var(--cond);color:var(--ink)}.vb span{flex:none;height:18px;font-size:11px;line-height:18px;color:var(--mut);white-space:nowrap;display:flex;justify-content:center}
-.hm{display:grid;grid-template-rows:repeat(7,1fr);grid-auto-flow:column;grid-template-columns:14px;grid-auto-columns:minmax(0,1fr);gap:4px}
-.hm .hd1{font-size:10.5px;line-height:1;color:var(--mut);align-self:center}
-.hm i{aspect-ratio:1.25;border-radius:5px;background:color-mix(in srgb,var(--solid) calc(var(--p) * 100%),var(--glass-hi));transition:background .3s}
-.hm i.fut{opacity:.35}.hm i.td{box-shadow:0 0 0 1.5px var(--hi)}
 .qk{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:28px;margin:8px 0 2px;font-size:13px;color:var(--mut)}
 .qk b{color:var(--ink);font-size:14px}.qk i{font-style:normal;padding:4px 9px;border-radius:12px;background:var(--hi);color:var(--onhi);font-weight:600}
-/* ---------- Schermata intera (per ora: Acqua) ---------- */
+/* ---------- Schermata intera (Acqua, Abitudini) ---------- */
 .page{position:fixed;inset:0;z-index:10;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;will-change:transform;animation:pgIn .36s cubic-bezier(.22,.8,.3,1);
   background:radial-gradient(90% 34% at 15% 0%,var(--blob2),transparent 72%),linear-gradient(170deg,var(--bg2),var(--bg));box-shadow:-20px 0 50px -20px rgba(0,0,0,.7);
   padding:calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 24px) calc(env(safe-area-inset-left) + 16px)}
@@ -186,6 +175,13 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .goal{position:absolute;left:0;right:0;border-top:1.5px dashed var(--mut);pointer-events:none;z-index:1}.goal em{position:absolute;left:0;bottom:3px;padding:0 5px 0 0;font-style:normal;font-size:11px;color:var(--mut)}
 .wx{display:flex;height:20px;font-size:11px;line-height:20px;color:var(--mut)}.wx span{flex:1;display:flex;justify-content:center;white-space:nowrap}
 .hbs li{display:grid;grid-template-columns:5.8em 1fr 40px;gap:12px;align-items:center;min-height:30px;font-size:13.5px}.hbs li>span{min-width:34px;color:var(--mut)}.hbs div{height:10px;border-radius:0 4px 4px 0;background:var(--line);overflow:hidden}.hbs i{display:block;height:100%;background:var(--solid);border-radius:0 4px 4px 0;transform-origin:left;transition:transform .5s cubic-bezier(.2,.8,.2,1)}.hbs b{text-align:right;font:700 18px/1 var(--cond);color:var(--ink)}
+.hhero{display:flex;align-items:center;gap:20px;margin-bottom:10px}.hhero .bigring{flex:none;width:116px;height:116px;margin:0}.hhero .bigring b{font-size:44px}.hhero .bigring b small{font-size:22px}
+.hhero p{margin:0}.hhero p b{display:block;font:700 30px/1.05 var(--cond);color:var(--num)}.hhero p span{display:block;margin-top:5px;font-size:13.5px;color:var(--mut)}
+.pcard .chips+.kpis{margin-top:14px}.chips.fix{margin-top:8px}.chips.fix .on{background:var(--solid);border-color:var(--solid);color:var(--onsolid)}
+.hcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.hcal span{font-size:11px;line-height:18px;color:var(--mut)}
+.hcal button{height:44px;border:0;padding:0;border-radius:12px;font:600 14px/1 inherit;font-family:inherit;color:var(--ink);background:color-mix(in srgb,var(--solid) calc(var(--p) * 100%),var(--glass-hi));cursor:pointer;transition:background .3s}
+.hcal .hi{color:var(--onsolid)}.hcal .td{box-shadow:inset 0 0 0 2px var(--hi)}.hcal button:disabled{opacity:.35;cursor:default}
+.hcal [aria-pressed=true]{background:var(--hi);color:var(--onhi)}
 @media (min-width:1000px){.page{padding:28px 32px 40px;animation-name:pgInD}@keyframes pgInD{from{transform:translateX(60px);opacity:0}}.shell.under{transform:none}
   .pgrid{max-width:1120px;display:grid;grid-template-columns:400px minmax(0,1fr);align-items:start;gap:16px}.pcol{gap:16px}.wc{height:220px}}
 /* Settimana a orari (computer) */
@@ -529,8 +525,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-25.2"></script>
+<script src="config.js?v=2026-12-25.3"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-25.2"></script>
+<script src="app.js?v=2026-12-25.3"></script>
 </body>
 </html>

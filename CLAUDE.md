@@ -54,11 +54,11 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - **Acqua**: `days.h._acqua` (numero, non è un'abitudine); obiettivo in `config.js` → `water`.
   `days.h._acquao` = ora di ogni bicchiere segnato oggi (["HH:MM"]), per il grafico "Quando bevi".
 - **Schermate intere** (`PAGES`, `pageView`, `sheet.kind = 'page'`): toccando il widget si apre una schermata vera (entra da
-  destra; si chiude con ‹, Esc o trascinando verso destra) con comandi, grafici e statistiche. Per ora solo **Acqua**
-  (`waterPage`); se piace all'utente si estende agli altri widget, che intanto usano ancora i pannelli.
+  destra; si chiude con ‹, Esc o trascinando verso destra) con comandi, grafici e statistiche. Per ora **Acqua**
+  (`waterPage`) e **Abitudini** del Giorno (`habitsPage`: spunte di oggi, confronto, andamento, calendario di 5 settimane da cui
+  si corregge un giorno passato, 12 settimane, giorni migliori, legame con le altre; si conta dal primo giorno con una
+  spunta, `firstDay`, e le medie escludono oggi). Gli altri widget usano ancora i pannelli; candidati: Allenamenti, Obiettivi.
   I livelli cambiano con `location.replace`, così non riempiono la cronologia.
-- **Grafici delle abitudini** (`habitCharts`, nel pannello Abitudini del Giorno): 30 giorni, record, 12 settimane, mappa, giorni migliori;
-  si conta dal primo giorno con una spunta (`firstDay`).
 - **Scrittura veloce** (`parseQuick`, `quickFill`): in "Aggiungi attività" riconosce giorno, ora, periodo, area, reminder e scadenza.
 - **Settimana a orari** (`hoursView`, solo computer, scelta in `agenda-vista-pc`): attività trascinabili su giorno e ora, impegni fissi
   solo sull'ora (salvati in `fx`), clic su uno spazio vuoto = nuova attività.
