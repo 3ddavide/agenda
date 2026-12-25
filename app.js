@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-25.3';
+const VERSION = '2026-12-25.4';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -554,7 +554,7 @@ function applyTheme(t) {
   const r = document.documentElement;
   if (t === 'light' || t === 'dark') r.dataset.theme = t; else delete r.dataset.theme;
   const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-  for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute('content', dark ? '#07070d' : '#eceef8');
+  for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute('content', dark ? '#0d1430' : '#eef1fa');
 }
 function setTheme(t) { themeMem = t; try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(t); render(true); }
 applyTheme(getTheme());
@@ -1105,7 +1105,7 @@ function calGrid(off, hidden) {
   // Impegni di un giorno: pallini sotto il numero. Quelli su più giorni diventano barre (spanLanes).
   for (const [id, t] of Object.entries(S.tasks)) if (t.date && lastDay(t) === t.date) (byDay[t.date] = byDay[t.date] || []).push({ ...t, rem: isRem(id) });
   const spans = spanLanes(iso(start), iso(addD(start, weeks * 7 - 1)));
-  // Calendario: più viola = più abitudini; oggi in giallo; segni e barre per le attività inserite.
+  // Calendario: più blu = più abitudini; oggi in giallo; segni e barre per le attività inserite.
   const cells = [...Array(weeks * 7)].map((_, i) => {
     const d = addD(start, i), ds = iso(d), inm = d.getMonth() === first.getMonth(), p = inm && ds <= today ? pctDay(ds) : 0;
     const list = inm ? byDay[ds] || [] : [], nd = list.filter(t => t.dl && !t.done).length;
@@ -1120,7 +1120,7 @@ function calGrid(off, hidden) {
 function viewMese() {
   const today = iso(new Date()), { mk, days } = monthInfo(), pct = pctOf(days);
   const cal = `<div class="calpager"><div class="trk" style="transform:translateX(-100%)">${[-1, 0, 1].map(o => calGrid(monthOff + o, o !== 0)).join('')}</div></div>
-    <p class="cleg small faint"><span>Più viola = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk rm"></i>reminder</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
+    <p class="cleg small faint"><span>Più blu = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk rm"></i>reminder</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
   // Scadenze.
   // Nel mese corrente anche le prossime scadenze in arrivo (es. all'inizio del mese dopo).
   const open = Object.entries(S.tasks).filter(([, t]) => t.dl && t.date && !t.done && (t.date.slice(0, 7) === mk || (monthOff === 0 && t.date >= today))).sort((a, b) => a[1].date.localeCompare(b[1].date));
