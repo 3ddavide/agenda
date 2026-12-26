@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-26.2';
+const VERSION = '2026-12-26.3';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -509,6 +509,7 @@ const ICON = {
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.2"/>',
+  fin: '<path d="M18 6.5A7 7 0 1 0 18 17.5M4 10.5h9M4 13.5h8"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
@@ -559,9 +560,9 @@ function applyTheme(t) {
   const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute('content', dark ? '#010208' : '#eef1fa');
 }
-function setTheme(t) { themeMem = t; try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(t); render(true); }
+function setTheme(t) { themeMem = t; try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(t); finBuild(); render(true); }
 applyTheme(getTheme());
-matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme(getTheme()));
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { applyTheme(getTheme()); finBuild(); render(true); });
 
 // Intestazione (data piccola + titolo grande, pulsanti + e ⋯) e selettore dei tre livelli.
 function shellHead(v) {
@@ -602,8 +603,8 @@ function deskView() {
   const ore = deskTab === 'ore';
   return `<div class="shell desk" data-key="desk"><header class="hd">${ringButton()}<div class="tx"><p class="kick">${MM[now.getMonth()]} · settimana ${isoWeek(now)}</p>
     <h1>${GG[now.getDay()]} ${now.getDate()} ${MM[now.getMonth()]}</h1></div>
-    <div class="dtab" role="group" aria-label="Vista">${[['pan', 'Panoramica'], ['ore', 'Settimana a orari']].map(([k, l]) => `<button data-act="dtab" data-v="${k}" aria-pressed="${deskTab === k}">${l}</button>`).join('')}</div>${headButtons()}</header>
-    ${ore ? hoursView() : `<div class="cols" data-key="cols">${cols.map(([v, title, sub]) => `<div class="col"><div class="colh"><b>${title}</b><span class="kick">${navKick(v, sub)}</span></div>
+    ${deskTab === 'fin' && fin.st === 'ok' && window.showDirectoryPicker ? '<button class="primary finadd" data-act="finup">Carica estratti</button>' : ''}<div class="dtab" role="group" aria-label="Vista">${[['pan', 'Panoramica'], ['ore', 'Settimana a orari'], ['fin', 'Finanze']].map(([k, l]) => `<button data-act="dtab" data-v="${k}" aria-pressed="${deskTab === k}">${l}</button>`).join('')}</div>${headButtons()}</header>
+    ${deskTab === 'fin' ? finView() : ore ? hoursView() : `<div class="cols" data-key="cols">${cols.map(([v, title, sub]) => `<div class="col"><div class="colh"><b>${title}</b><span class="kick">${navKick(v, sub)}</span></div>
       <section class="board ${v}" aria-label="${title}">${VIEWS[v]()}</section></div>`).join('')}</div>`}</div>`;
 }
 
@@ -623,6 +624,217 @@ function lanes(list) {   // impegni sovrapposti: affiancati
   close();
   return list;
 }
+// ---------- Finanze (solo computer) ----------
+// Mostra la dashboard del progetto "finanza" leggendola dal disco: il file non viene caricato, copiato o salvato da nessuna parte
+// (in IndexedDB resta solo il collegamento al file). Sta in un riquadro isolato (sandbox) che non può usare internet né leggere l'agenda.
+const fin = { st: 'vuoto', name: '', text: '', url: '', at: 0, h: null, font: '' };
+const finDB = fn => new Promise((ok, no) => {
+  const r = indexedDB.open('agenda-finanze', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('f');
+  r.onerror = () => no(r.error);
+  r.onsuccess = () => { const db = r.result; let q; try { q = fn(db.transaction('f', 'readwrite').objectStore('f')); } catch (e) { db.close(); return no(e); } q.onsuccess = () => { ok(q.result); db.close(); }; q.onerror = () => { no(q.error); db.close(); }; };
+});
+const finSet = (st, more) => { Object.assign(fin, { st }, more); render(true); };
+// Titoli e numeri dell'agenda dentro la dashboard: il riquadro non ha internet, quindi il carattere gli viene passato già pronto.
+async function finFont() {
+  if (fin.font) return;
+  try {
+    const css = await fetch('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&display=swap').then(r => r.text());
+    const u = css.split('/* latin */')[1].match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/)[1];
+    const b = new Uint8Array(await fetch(u).then(r => r.arrayBuffer()));
+    fin.font = `@font-face{font-family:"Barlow Condensed";font-weight:700;src:url(data:font/woff2;base64,${btoa(b.reduce((t, c) => t + String.fromCharCode(c), ''))}) format("woff2")}`;
+  } catch (e) { fin.font = ' '; }
+}
+// Il file com'è, più i colori dell'agenda (FIN_CSS) e il divieto di collegarsi a internet.
+function finBuild() {
+  if (!fin.text) return;
+  const t = getTheme(), dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">`;
+  const html = fin.text.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/i, '').replace(/<head>/i, () => '<head>' + csp)
+    .replace(/<\/head>/i, () => `<style>${fin.font}${dark ? FIN_DARK : FIN_LIGHT}${FIN_CSS}</style></head>`)
+    .replace(/<\/body>/i, () => `<script>${FIN_JS}<\/script></body>`);
+  if (fin.url) URL.revokeObjectURL(fin.url);
+  fin.url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+}
+async function finLoad(file) {
+  const text = await file.text();
+  if (!text.includes('id="dati"') || !text.includes('<title>Le mie finanze</title>')) return finSet('sbagliato', { text: '', name: file.name });
+  await finFont();
+  Object.assign(fin, { text, name: file.name, at: file.lastModified });
+  finBuild(); finSet('ok');
+}
+// Dopo "Aggiorna finanze" il file sul disco è cambiato: si rilegge da solo.
+async function finFresh() {
+  if (deskTab !== 'fin' || fin.st !== 'ok' || !fin.h || up.st === 'lavoro') return;
+  try { const f = await fin.h.getFile(); if (f.lastModified !== fin.at) await finLoad(f); } catch (e) { console.error(e); finSet('manca'); }
+}
+addEventListener('focus', finFresh);
+async function finOpen(ask) {
+  if (fin.st === 'ok') return finFresh();
+  try {
+    fin.h = fin.h || await finDB(s => s.get('file')) || null;
+    if (!fin.h) return finSet('vuoto');
+    fin.name = fin.h.name;
+    let p = await fin.h.queryPermission({ mode: 'read' });
+    if (p !== 'granted' && ask) p = await fin.h.requestPermission({ mode: 'read' });
+    if (p !== 'granted') return finSet('permesso');
+    await finLoad(await fin.h.getFile());
+  } catch (e) { console.error(e); finSet(fin.h ? 'manca' : 'vuoto'); }
+}
+async function finPick() {
+  if (window.showOpenFilePicker) {
+    try {
+      const [h] = await window.showOpenFilePicker({ id: 'finanze', types: [{ description: 'Dashboard finanze', accept: { 'text/html': ['.html'] } }] });
+      const f = await h.getFile();
+      await finLoad(f);
+      if (fin.st === 'ok') { fin.h = h; try { await finDB(s => s.put(h, 'file')); } catch (e) { console.error(e); } if (sheet) closeSheet(); }
+    } catch (e) { if (e.name !== 'AbortError') { console.error(e); finSet('manca'); } }
+    return;
+  }
+  const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.html' });   // altri browser: si sceglie ogni volta
+  i.onchange = () => i.files[0] && finLoad(i.files[0]);
+  i.click();
+}
+async function finForget() {
+  if (fin.url) URL.revokeObjectURL(fin.url);
+  Object.assign(fin, { st: 'vuoto', name: '', text: '', url: '', h: null });
+  up.dir = null;
+  try { await finDB(s => s.clear()); } catch (e) { console.error(e); }
+  if (sheet) closeSheet(); else render(true);
+}
+// Caricare gli estratti: l'agenda copia i file scelti nella cartella finanza\da-caricare (l'unica dove può scrivere), lascia
+// richiesta.json e apre il collegamento agenda-finanze:, che su Windows avvia finanza\programma\carica.py. La risposta è esito.json.
+const up = { st: 'scelta', files: [], err: '', res: null, dir: null, slow: false, run: 0 };
+const UP_DIR = 'da-caricare';
+async function finUpOpen() {
+  if (up.st !== 'lavoro') Object.assign(up, { st: 'scelta', files: [], err: '', res: null });
+  try { up.dir = up.dir || await finDB(s => s.get('dir')) || null; } catch (e) { console.error(e); }
+  openSheet({ kind: 'panel', p: 'finup' });
+}
+function finUpAdd(list) {
+  if (up.st !== 'scelta') return;
+  up.err = '';
+  for (const f of list) {
+    if (!/\.csv$/i.test(f.name)) up.err = `“${f.name}” non è un CSV: scarica l'estratto in formato CSV.`;
+    else if (f.size > 2e7) up.err = `“${f.name}” è troppo grande per essere un estratto.`;
+    else up.files = [...up.files.filter(x => x.name !== f.name), f];
+  }
+  render(true);
+}
+function finUpPick() {
+  const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv', multiple: true });
+  i.onchange = () => finUpAdd(i.files);
+  i.click();
+}
+async function finUpDir() {
+  try {
+    const d = await window.showDirectoryPicker({ id: 'finanze', mode: 'readwrite' });
+    if (d.name !== UP_DIR) { up.err = `Hai scelto “${d.name}”: serve la cartella “${UP_DIR}”, dentro finanza.`; return render(true); }
+    up.dir = d; up.err = '';
+    try { await finDB(s => s.put(d, 'dir')); } catch (e) { console.error(e); }
+    render(true);
+  } catch (e) { if (e.name !== 'AbortError') { console.error(e); up.err = 'Non sono riuscito ad aprire la cartella.'; render(true); } }
+}
+const finWrite = async (name, data) => { const w = await (await up.dir.getFileHandle(name, { create: true })).createWritable(); await w.write(data); await w.close(); };
+const finLaunch = () => { location.href = 'agenda-finanze:aggiorna'; };
+async function finUpSend() {
+  if (!up.files.length || !up.dir || up.st === 'lavoro') return;
+  const run = ++up.run, id = crypto.randomUUID();
+  Object.assign(up, { st: 'lavoro', err: '', slow: false }); render(true);
+  const fail = t => { if (run === up.run) { Object.assign(up, { st: 'scelta', err: t }); render(true); } };
+  try {
+    if (await up.dir.requestPermission({ mode: 'readwrite' }) !== 'granted') return fail('Senza il permesso di scrivere nella cartella non posso passare gli estratti.');
+    try { await up.dir.removeEntry('esito.json'); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    for (const f of up.files) await finWrite(f.name, f);
+    await finWrite('richiesta.json', JSON.stringify({ id, file: up.files.map(f => f.name) }));
+  } catch (e) {
+    console.error(e);
+    if (e.name === 'NotFoundError') { up.dir = null; return fail(`Non trovo più la cartella “${UP_DIR}”: sceglila di nuovo.`); }
+    return fail('Non sono riuscito a preparare i file. Chiudili se sono aperti in Excel e riprova.');
+  }
+  finLaunch();
+  for (let i = 0; i < 280; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    if (i === 4) { up.slow = true; render(true); }
+    let r = null;
+    try { r = JSON.parse(await (await (await up.dir.getFileHandle('esito.json')).getFile()).text()); } catch (e) { continue; }   // non ancora pronto
+    if (r.id !== id) continue;
+    Object.assign(up, { st: 'fatto', res: r });
+    if (r.ok) { try { await finLoad(await fin.h.getFile()); } catch (e) { console.error(e); finSet('manca'); } }
+    if (sheet?.p !== 'finup') flash(r.ok ? 'Finanze aggiornate' : 'Estratti non aggiunti: apri Carica estratti e riprova', false, 4000);
+    return render(true);
+  }
+  for (const n of ['richiesta.json', ...up.files.map(f => f.name)]) { try { await up.dir.removeEntry(n); } catch (e) {} }
+  fail('“Aggiorna finanze” non è partito. Riprova e, quando il browser lo chiede, premi Apri.');
+}
+function finUpView() {
+  const err = up.err ? `<p class="finerr" role="alert">${esc(up.err)}</p>` : '';
+  if (up.st === 'lavoro') return `<div class="findrop on" data-key="lavoro"><b>${up.slow ? 'Aspetto la tua conferma' : 'Sto aggiungendo gli estratti…'}</b><span>In alto il browser chiede di aprire “Aggiorna finanze”: premi <strong>Apri</strong>, non Annulla. Se spunti “Consenti sempre” non lo chiede più.</span></div>
+    ${up.slow ? '<div class="row"><button class="ghost" data-act="finlaunch">Mostra di nuovo la richiesta</button></div>' : ''}`;
+  if (up.st === 'fatto') {
+    const r = up.res, n = r.aggiunti, gg = d => d ? `${parse(d).getDate()} ${MM[parse(d).getMonth()].slice(0, 3)}` : '';
+    return r.ok ? `<section class="card finres"><h2>${n === 1 ? '1 movimento aggiunto' : n ? `${n} movimenti aggiunti` : 'Niente di nuovo'}</h2>
+      ${r.estratti.map(e => `<p class="sub">${esc(e.conto)}${e.dal ? `: dal ${gg(e.dal)} al ${gg(e.al)}` : ''}</p>`).join('')}
+      ${r.gia.map(g => `<p class="sub">${esc(g)}: lo avevi già caricato</p>`).join('')}</section>
+      <div class="row"><button class="ghost" data-act="finmore">Carica altro</button><button class="primary" data-act="close">Fatto</button></div>`
+      : `<section class="card finres"><h2>Non ho aggiunto niente</h2>${r.problemi.map(t => `<p class="sub">${esc(t)}</p>`).join('')}<p class="hint">Le tue finanze sono rimaste com'erano.</p></section>
+      <div class="row"><button class="primary" data-act="finmore">Riprova con altri file</button></div>`;
+  }
+  if (!up.dir) return `<section class="card"><h2>Solo la prima volta</h2><p class="sub">Scegli la cartella <b>da-caricare</b>, dentro <b>finanza</b>. L'agenda può scrivere solo lì: gli estratti già salvati non li tocca.</p>${err}
+    <div class="row"><button class="primary" data-act="findir">Scegli la cartella</button></div></section>`;
+  return `<button class="findrop" data-act="finfiles" data-key="scelta"><b>Trascina qui gli estratti</b><span>oppure tocca per sceglierli</span></button>${err}
+    ${up.files.length ? `<ul class="finlist">${up.files.map((f, i) => `<li><span>${esc(f.name)}</span><button class="ghost" data-act="finrm" data-i="${i}" aria-label="Togli ${esc(f.name)}">Togli</button></li>`).join('')}</ul>
+    <div class="row"><button class="primary" data-act="finsend">Aggiungi alle finanze</button></div>` : ''}
+    <p class="hint">I file restano su questo computer. Se uno non va bene, non viene aggiunto niente.</p>`;
+}
+// Trascinare i file: sul pannello si aggiungono; sulla dashboard aprono il pannello. Fuori non devono sostituire la pagina.
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+for (const k of ['dragover', 'drop']) document.addEventListener(k, e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  const on = sheet?.p === 'finup' && up.st === 'scelta' && !!up.dir;
+  e.dataTransfer.dropEffect = on ? 'copy' : 'none';
+  app.querySelector('.findrop')?.classList.toggle('on', on && k === 'dragover');
+  if (on && k === 'drop') finUpAdd(e.dataTransfer.files);
+});
+addEventListener('message', e => { const f = app.querySelector('.finf'); if (f && e.source === f.contentWindow && e.data === 'agenda-trascina' && !sheet && window.showDirectoryPicker) finUpOpen(); });
+function finView() {
+  if (fin.st === 'ok') return `<iframe class="finf" data-key="fin" title="Le mie finanze" sandbox="allow-scripts" src="${fin.url}"></iframe>`;
+  const T = {
+    vuoto: ['Collega le tue finanze', 'Scegli il file <b>dashboard.html</b> nella cartella <b>finanza \\ risultati</b>. La prossima volta lo ritrovo da solo.', 'finpick', 'Scegli il file'],
+    permesso: ['Apri le tue finanze', 'Il browser chiede il permesso di leggere il file dal tuo disco.', 'finopen', 'Apri'],
+    sbagliato: ['Non è la dashboard', `Il file <b>${esc(fin.name)}</b> non è quello delle finanze. Cerca <b>dashboard.html</b> in finanza \\ risultati.`, 'finpick', 'Scegli un altro file'],
+    manca: ['Non trovo il file', 'Forse è stato spostato o rinominato. Sceglilo di nuovo.', 'finpick', 'Scegli il file'],
+  }[fin.st];
+  return `<section class="finv glass" data-key="finv"><span class="ic">${svg('fin')}</span><h2>${T[0]}</h2><p>${T[1]}</p><button class="primary" data-act="${T[2]}">${T[3]}</button><p class="hint">Resta tutto su questo computer: niente viene caricato su internet.</p></section>`;
+}
+// Colori dell'agenda per la dashboard. Pervinca = dati, oro = numeri, titoli e ciò che è scelto.
+const FIN_DARK = `:root:root{color-scheme:dark;--k:.62;--bg2:#0a0d1a;--glass:rgba(165,180,255,.03);--glass-hi:rgba(168,184,255,.11);--chip:rgba(168,184,255,.12);--stroke:rgba(180,194,255,.15);--gloss:rgba(200,212,255,.05);--shadow:0 14px 30px -18px rgba(0,0,0,.9);
+--ink:#f5f2ea;--mut:#b4b8cc;--line:rgba(190,204,255,.12);--solid:#a3b2f0;--onsolid:#0b0e20;--empty:#717899;--scrim:rgba(1,2,8,.72);--sheet:#05070f;--mid:#6473bd;--low:#363f6e;--edge:rgba(230,200,120,.42);--ring:#e6c878;--num:#f0d794;--tit:#e3d196}`;
+const FIN_LIGHT = `:root:root{color-scheme:light;--k:0;--bg2:#fffdf8;--glass:#fffefb;--glass-hi:#ffffff;--chip:#f2ecde;--stroke:#e2d9c4;--gloss:rgba(255,255,255,.5);--shadow:0 12px 28px -18px rgba(50,56,110,.42);
+--ink:#1c1a16;--mut:#665f50;--line:rgba(110,84,28,.15);--solid:#4356ad;--onsolid:#fff;--empty:#a3987f;--scrim:rgba(110,116,150,.38);--sheet:#fffdf8;--mid:#8494d6;--low:#c9d1f0;--edge:rgba(168,126,36,.5);--ring:#a87e24;--num:#73540f;--tit:#6a4f14}`;
+const FIN_CSS = `html,body{background:transparent!important}.glass,.ov,.sheet{backdrop-filter:none!important}
+.shell{max-width:none!important;max-height:none!important;padding:0 2px 4px!important}
+.glass{background:linear-gradient(var(--g,150deg),rgb(100 124 240/calc(var(--a,.13)*var(--k))),rgb(84 100 205/calc(var(--b,.05)*var(--k)))),var(--glass)}
+.w{border-color:var(--edge)}.w.largo{--a:.34;--b:.11;--g:125deg}.board .w:nth-child(n+5){--a:.16;--b:.05}.board .w:nth-child(n+7){--a:.10;--b:.04}
+.wh .wt,.shb h3{color:var(--tit)}.hd h1,.num,.cifre b,.shh h2,.wh .meta:not(:has(span)){font-family:"Barlow Condensed","Arial Narrow",Inter,sans-serif;font-weight:700;letter-spacing:0;color:var(--num)}
+.hd{min-height:46px!important}.hd h1{font-size:32px!important;min-width:150px}.wh .meta:not(:has(span)){font-size:17px}.num{font-size:clamp(27px,min(15cqw,38cqh),46px)}.num.eroe{font-size:clamp(36px,min(10cqw,40cqh),60px)}
+.seg a[aria-current=page]{background:none;color:var(--num);box-shadow:inset 0 0 0 1.5px var(--ring)}.seg a{min-height:50px!important;font-size:17px!important}
+.filtri button[aria-pressed=true]{background:none;color:var(--num);box-shadow:inset 0 0 0 1.5px var(--ring)}
+.scelto{fill:none;stroke:var(--ring);stroke-width:1.5}.ch text.forte{fill:var(--num)}tr.totale td{border-top-color:var(--ring)}
+.p1{fill:var(--mid)}.t1{background:var(--mid)}.p3{fill:url(#f4)}.t3{background:repeating-linear-gradient(135deg,var(--solid) 0 1.2px,var(--low) 1.2px 4px)}.p4{fill:url(#f1)}.t4{background:repeating-linear-gradient(45deg,var(--solid) 0 2.5px,var(--mid) 2.5px 5px)}
+#etichetta{background:var(--sheet);color:var(--ink);border:1px solid var(--edge)}option{background:var(--sheet);color:var(--ink)}a[href="verifica.html"]{text-decoration:none;cursor:text}`;
+// Nel riquadro isolato i link non funzionano: le tre sezioni si cambiano così, e la pagina di verifica resta solo testo.
+const FIN_JS = `for (const k of ['dragenter', 'dragover', 'drop']) document.addEventListener(k, e => {
+  if (![...e.dataTransfer.types].includes('Files')) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'none';
+  if (k === 'dragenter') parent.postMessage('agenda-trascina', '*');
+});
+document.addEventListener('click', e => {
+  const a = e.target.closest('a'); if (!a) return;
+  e.preventDefault();
+  if (a.closest('.seg') && !a.hasAttribute('aria-current')) { S.sez = a.getAttribute('href').slice(1); S.pannello = null; S.indietro = []; etichetta.hidden = true; disegna(); }
+});`;
 function hoursView() {
   const days = weekDays(), now = new Date(), today = iso(now), nowMin = now.getHours() * 60 + now.getMinutes();
   const data = days.map(d => {
@@ -977,13 +1189,14 @@ function panelBody(p) {
     return ['Impegni fissi', `<ul class="ag">${fixedSummary().map(([n, w, t]) => `<li><span class="tm" style="white-space:normal;font-size:13px">${esc(w)}</span><span class="dot"></span><span class="tt">${esc(n)}${t ? `<small class="why">${esc(t)}</small>` : ''}</span><span></span></li>`).join('')}</ul>
       <p class="hint">Si cambiano in config.js. Per saltarne o spostarne uno solo un giorno usa ⋯ nell'agenda di quel giorno.</p>`];
   }
+  if (p === 'finup') return ['Carica estratti', finUpView()];
   if (p === 'menu') {
-    const pr = pushState === 'on' ? '<section class="card"><h2>Notifiche</h2><p class="sub">Attive:</p>${pushList}<div class="row"><button class="ghost" data-act="pushtest">Invia notifica di prova</button></div></section>' : pushCard();
+    const pr = pushState === 'on' ? `<section class="card"><h2>Notifiche</h2><p class="sub">Attive:</p>${pushList}<div class="row"><button class="ghost" data-act="pushtest">Invia notifica di prova</button></div></section>` : pushCard();
     const th = getTheme();
     const tema = `<section class="card"><h2>Tema</h2><div class="tseg" role="group" aria-label="Tema">${[['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([k, l]) =>
       `<button data-act="theme" data-v="${k}" aria-pressed="${th === k}">${l}</button>`).join('')}</div>
       <p class="hint">Automatico segue la modalità chiara o scura dell'iPhone.</p></section>`;
-    return ['Impostazioni', `${tema}${pr}<div class="foot"><button class="ghost" data-act="export">Scarica backup</button><button class="ghost" data-act="logout">Esci</button></div><p class="hint center">Versione ${VERSION}</p>`];
+    return ['Impostazioni', `${tema}${pr}${isDesk() && fin.name ? `<section class="card"><h2>Finanze</h2><p class="sub">File collegato: ${esc(fin.name)}. Resta solo su questo computer.</p><div class="row"><button class="ghost" data-act="finpick">Cambia file</button><button class="ghost" data-act="finforget">Scollega</button></div></section>` : ''}<div class="foot"><button class="ghost" data-act="export">Scarica backup</button><button class="ghost" data-act="logout">Esci</button></div><p class="hint center">Versione ${VERSION}</p>`];
   }
   return ['', ''];
 }
@@ -1190,7 +1403,7 @@ function viewMese() {
 }
 
 // Icona e riga di riepilogo di ogni pannello.
-const PANEL_ICON = { ring: 'target', habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
+const PANEL_ICON = { finup: 'fin', ring: 'target', habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
   whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', someday: 'inbox', review: 'repeat', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', fixed: 'pin' };
 const longDate = d => `${GG[d.getDay()]} ${d.getDate()} ${MM[d.getMonth()]}`;
 const impegni = n => n === 1 ? '1 impegno' : `${n} impegni`;
@@ -1216,6 +1429,7 @@ function panelSub(p) {
     case 'goals': { const g = Object.values(S.goals).filter(x => x.month === mk); return g.length ? `${g.filter(x => x.done).length} di ${g.length} raggiunti` : cap(MM[first.getMonth()]); }
     case 'fixed': return 'Da config.js';
     case 'menu': return 'Versione ' + VERSION;
+    case 'finup': return 'Revolut e Trade Republic, in formato CSV';
     default: return '';
   }
 }
@@ -1378,7 +1592,17 @@ app.addEventListener('click', async e => {
   else if (a === 'trday') { trDay = b.dataset.k; render(true); }
   else if (a === 'trweek') { trWeek = b.dataset.k; render(true); }
   else if (a === 'habweek') { habWeek = b.dataset.k; render(true); }
-  else if (a === 'dtab') { deskTab = b.dataset.v; try { localStorage.setItem(DESK_KEY, deskTab); } catch (x) {} render(true); }
+  else if (a === 'dtab') { deskTab = b.dataset.v; if (deskTab === 'fin') finOpen(true); else try { localStorage.setItem(DESK_KEY, deskTab); } catch (x) {} render(true); }
+  else if (a === 'finpick') finPick();
+  else if (a === 'finopen') finOpen(true);
+  else if (a === 'finforget') finForget();
+  else if (a === 'finup') finUpOpen();
+  else if (a === 'finfiles') finUpPick();
+  else if (a === 'findir') finUpDir();
+  else if (a === 'finrm') { up.files.splice(+b.dataset.i, 1); up.err = ''; render(true); }
+  else if (a === 'finsend') finUpSend();
+  else if (a === 'finlaunch') finLaunch();
+  else if (a === 'finmore') { Object.assign(up, { st: 'scelta', files: [], err: '' }); render(true); }
   else if (a === 'rvchk') reviewToggle(+b.dataset.i);
   else if (a === 'theme') setTheme(b.dataset.v);
   else if (a === 'wk0') { weekOff = 0; render(true); }

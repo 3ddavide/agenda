@@ -92,6 +92,16 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   laterale da destra (niente trascinamento; Esc anche fuori dalla pagina). Sotto 720 px di altezza
   la pagina scorre e i widget restano interi. Installabile come app (Edge/Chrome) grazie a
   `manifest.webmanifest` + `icon-192.png`/`icon-512.png`.
+- **Finanze** (`finView`, solo computer, terzo pulsante in alto): mostra `risultati/dashboard.html` del progetto separato
+  `documenti/finanza`, letto dal disco (File System Access, collegamento ricordato in IndexedDB `agenda-finanze`), in un iframe
+  `sandbox="allow-scripts"` senza internet. Il file non viene mai caricato, copiato o salvato; colori dell'agenda aggiunti al volo
+  (`FIN_DARK`/`FIN_LIGHT`/`FIN_CSS`), sezioni cambiate da `FIN_JS`. Si rilegge da solo quando il file cambia (`finFresh`).
+  Nessun importo nelle altre schermate, niente sul telefono (scelta dell'utente).
+- **Carica estratti** (`up`, `finUp*`): i CSV vanno in `finanza/da-caricare` (unica cartella scrivibile) con `richiesta.json`; il
+  collegamento `agenda-finanze:` avvia `finanza/programma/carica.py`, che risponde con `esito.json`. Il collegamento si crea con il doppio
+  clic dell'utente su `finanza/collega-agenda.bat` (dal terminale di Claude il registro resta nell'area privata dell'app).
+  Prove: `_prova/build-finanze.py` → `finanze.html` (`?auto=1` = scelta file simulata), `_prova/estratti-finti.py` e `_prova/finanza-prova/`
+  con soli dati inventati. Mai stampare o pubblicare dati veri delle finanze.
 - **Impostazioni (⋯):** tema Automatico / Chiaro / Scuro (localStorage `agenda-tema`, imposta
   `data-theme` su `<html>`), promemoria (attiva / notifica di prova), backup, esci, versione.
 

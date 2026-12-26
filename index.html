@@ -217,6 +217,16 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .w.a-ac,.w.a-al{--a:.17;--b:.08}.w.a-pr,.w.a-pp{--a:.12;--b:.06}.w.a-so,.w.a-rv,.w.a-sc{--a:.13;--b:.05}.w.a-st{--a:.09;--b:.04}.w.a-pd,.w.a-ob,.w.a-fx{--a:.08;--b:.04}
 .k3 div{--a:.22;--b:.12}.k3 div:nth-child(2){--a:.17;--b:.09}.k3 div:nth-child(3){--a:.13;--b:.07}.one .ptab{--a:.17;--b:.08;--g:100deg}
 option{background:var(--sheet)}
+/* Finanze (computer) */
+.finf{flex:1;min-height:0;width:100%;border:0;background:transparent}
+.finv{flex:none;align-self:center;margin:auto;width:min(460px,100%);padding:34px 30px 24px;border-radius:28px;border-color:var(--edge);text-align:center;--a:.3;--b:.1}
+.finv .ic{display:inline-grid;width:52px;height:52px;border-radius:16px;color:var(--num)}.finv .ic svg{width:28px;height:28px}
+.finv h2{margin:14px 0 6px;font:700 30px/1.1 var(--cond);color:var(--num)}.finv p{margin:0 0 18px;color:var(--mut)}.finv p b{color:var(--ink)}.finv .hint{margin:16px 0 0}
+.finadd{white-space:nowrap}
+.findrop{width:100%;min-height:170px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:20px;border:1.5px dashed var(--edge);border-radius:22px;background:var(--glass-hi);color:var(--ink);font:inherit;text-align:center}
+button.findrop{cursor:pointer}.findrop b{font:700 24px/1.15 var(--cond);color:var(--num)}.findrop span{color:var(--mut)}.findrop.on{border-style:solid;border-color:var(--ring)}
+.finlist{list-style:none;margin:14px 0;padding:0}.finlist li{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}.finlist span{flex:1;min-width:0;overflow-wrap:anywhere}
+.finerr{margin:12px 0;padding:12px 14px;border-radius:14px;border:1px solid var(--ring);color:var(--ink)}.finres h2{color:var(--num)}.finres .sub{overflow-wrap:anywhere}
 /* Settimana a orari (computer) */
 .dtab{display:flex;gap:4px;padding:4px;border-radius:18px;background:var(--glass-hi);border:1px solid var(--stroke);margin-right:8px}
 .dtab button{min-height:38px;padding:0 16px;border:0;border-radius:14px;background:none;color:var(--mut);font-weight:600;cursor:pointer;transition:background .2s,color .2s}
@@ -543,7 +553,7 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 @media (min-width:1200px) and (max-height:720px){
   .shell.desk{height:auto;min-height:100dvh}
   .desk .cols,.desk .board{flex:none}
-  .shell.desk:has(.hv){height:100dvh}   /* la settimana a orari scorre dentro il suo riquadro */
+  .shell.desk:has(.hv,.finf){height:100dvh}   /* la settimana a orari scorre dentro il suo riquadro */
 }
 /* Con il mouse: il widget si alza leggermente al passaggio */
 @media (hover:hover) and (pointer:fine){
@@ -557,8 +567,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-26.2"></script>
+<script src="config.js?v=2026-12-26.3"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-26.2"></script>
+<script src="app.js?v=2026-12-26.3"></script>
 </body>
 </html>
