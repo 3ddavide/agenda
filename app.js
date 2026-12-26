@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-26.3';
+const VERSION = '2026-12-26.4';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -502,6 +502,7 @@ function addForm(ds, tm = '') {
 // ---------- Viste ----------
 // ---------- Interfaccia a widget: elementi comuni ----------
 const ICON = {
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   habit: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
@@ -573,7 +574,7 @@ function shellHead(v) {
     mese: [String(mf.getFullYear()), cap(MM[mf.getMonth()])],
   }[v];
   const seg = [['oggi', 'Giorno', `${GS[now.getDay()].toLowerCase()} ${now.getDate()}`], ['settimana', 'Settimana', weekRange(wm)], ['mese', 'Mese', MM[mf.getMonth()]]];
-  return `<header class="hd"><div class="tx"><p class="kick">${navKick(v, head[0])}</p><h1>${esc(head[1])}</h1></div>${v === 'oggi' ? ringButton() : ''}${headButtons()}</header>
+  return `<header class="hd"><div class="tx"><p class="kick">${navKick(v, head[0])}</p><h1>${esc(head[1])}</h1></div>${v === 'oggi' ? ringButton() : ''}${v === 'mese' ? `<button class="rbtn glass" data-act="finpage" aria-label="Finanze">${svg('fin')}</button>` : ''}${headButtons()}</header>
   <nav class="seg glass" aria-label="Livelli"><i class="ind" aria-hidden="true" style="--i:${LEVELS.indexOf(v)}"></i>${seg.map(([k, l, s]) => `<a href="#${k}"${k === v ? ' aria-current="page"' : ''}>${l}<small>${esc(s)}</small></a>`).join('')}</nav>`;
 }
 // Settimana e Mese: frecce per spostarsi e "oggi" per tornare al periodo attuale.
@@ -603,7 +604,7 @@ function deskView() {
   const ore = deskTab === 'ore';
   return `<div class="shell desk" data-key="desk"><header class="hd">${ringButton()}<div class="tx"><p class="kick">${MM[now.getMonth()]} · settimana ${isoWeek(now)}</p>
     <h1>${GG[now.getDay()]} ${now.getDate()} ${MM[now.getMonth()]}</h1></div>
-    ${deskTab === 'fin' && fin.st === 'ok' && window.showDirectoryPicker ? '<button class="primary finadd" data-act="finup">Carica estratti</button>' : ''}<div class="dtab" role="group" aria-label="Vista">${[['pan', 'Panoramica'], ['ore', 'Settimana a orari'], ['fin', 'Finanze']].map(([k, l]) => `<button data-act="dtab" data-v="${k}" aria-pressed="${deskTab === k}">${l}</button>`).join('')}</div>${headButtons()}</header>
+    ${deskTab === 'fin' && PN.open && fin.st === 'ok' ? '<button class="ghost finadd" data-act="fintel">Telefono</button>' : ''}${deskTab === 'fin' && PN.open && fin.st === 'ok' && window.showDirectoryPicker ? '<button class="primary finadd" data-act="finup">Carica estratti</button>' : ''}<div class="dtab" role="group" aria-label="Vista">${[['pan', 'Panoramica'], ['ore', 'Settimana a orari'], ['fin', 'Finanze']].map(([k, l]) => `<button data-act="dtab" data-v="${k}" aria-pressed="${deskTab === k}">${l}</button>`).join('')}</div>${headButtons()}</header>
     ${deskTab === 'fin' ? finView() : ore ? hoursView() : `<div class="cols" data-key="cols">${cols.map(([v, title, sub]) => `<div class="col"><div class="colh"><b>${title}</b><span class="kick">${navKick(v, sub)}</span></div>
       <section class="board ${v}" aria-label="${title}">${VIEWS[v]()}</section></div>`).join('')}</div>`}</div>`;
 }
@@ -624,7 +625,7 @@ function lanes(list) {   // impegni sovrapposti: affiancati
   close();
   return list;
 }
-// ---------- Finanze (solo computer) ----------
+// ---------- Finanze (computer: dashboard intera; telefono: riassunto, più sotto) ----------
 // Mostra la dashboard del progetto "finanza" leggendola dal disco: il file non viene caricato, copiato o salvato da nessuna parte
 // (in IndexedDB resta solo il collegamento al file). Sta in un riquadro isolato (sandbox) che non può usare internet né leggere l'agenda.
 const fin = { st: 'vuoto', name: '', text: '', url: '', at: 0, h: null, font: '' };
@@ -661,16 +662,16 @@ async function finLoad(file) {
   if (!text.includes('id="dati"') || !text.includes('<title>Le mie finanze</title>')) return finSet('sbagliato', { text: '', name: file.name });
   await finFont();
   Object.assign(fin, { text, name: file.name, at: file.lastModified });
-  finBuild(); finSet('ok');
+  finBuild(); finSet('ok'); finSync();
 }
 // Dopo "Aggiorna finanze" il file sul disco è cambiato: si rilegge da solo.
 async function finFresh() {
-  if (deskTab !== 'fin' || fin.st !== 'ok' || !fin.h || up.st === 'lavoro') return;
+  if (deskTab !== 'fin' || !PN.open || fin.st !== 'ok' || !fin.h || up.st === 'lavoro') return;
   try { const f = await fin.h.getFile(); if (f.lastModified !== fin.at) await finLoad(f); } catch (e) { console.error(e); finSet('manca'); }
 }
 addEventListener('focus', finFresh);
 async function finOpen(ask) {
-  if (fin.st === 'ok') return finFresh();
+  if (fin.st === 'ok') { await finFresh(); return finSync(); }
   try {
     fin.h = fin.h || await finDB(s => s.get('file')) || null;
     if (!fin.h) return finSet('vuoto');
@@ -699,7 +700,7 @@ async function finForget() {
   if (fin.url) URL.revokeObjectURL(fin.url);
   Object.assign(fin, { st: 'vuoto', name: '', text: '', url: '', h: null });
   up.dir = null;
-  try { await finDB(s => s.clear()); } catch (e) { console.error(e); }
+  try { await finDB(s => s.delete('file')); await finDB(s => s.delete('dir')); } catch (e) { console.error(e); }
   if (sheet) closeSheet(); else render(true);
 }
 // Caricare gli estratti: l'agenda copia i file scelti nella cartella finanza\da-caricare (l'unica dove può scrivere), lascia
@@ -798,7 +799,239 @@ for (const k of ['dragover', 'drop']) document.addEventListener(k, e => {
   if (on && k === 'drop') finUpAdd(e.dataTransfer.files);
 });
 addEventListener('message', e => { const f = app.querySelector('.finf'); if (f && e.source === f.contentWindow && e.data === 'agenda-trascina' && !sheet && window.showDirectoryPicker) finUpOpen(); });
+// ---------- Finanze sul telefono (sola lettura) ----------
+// Il computer prepara un riassunto (totali, categorie, saldi: mai i singoli movimenti), lo cifra con la password scelta dall'utente
+// e lo salva in fin_summary. La password non viene salvata né inviata: resta solo la chiave ricavata, non leggibile, in IndexedDB.
+const FIN_ITER = 600000, FIN_MINPW = 12;
+const b64 = u => btoa(Array.from(new Uint8Array(u), c => String.fromCharCode(c)).join('')), unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const utf = s => new TextEncoder().encode(s);
+async function finDerive(pw, salt, iter) {
+  const k = await crypto.subtle.importKey('raw', utf(pw.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64(salt), iterations: iter }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+// L'id dell'utente è legato al testo cifrato: una riga non si può scambiare con quella di un altro.
+const finDecrypt = async (key, r) => JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(r.iv), additionalData: utf(user.id) }, key, unb64(r.data))));
+const finRow = async () => { const r = await sb.from('fin_summary').select('*').limit(1); if (r.error) throw r.error; return r.data[0] || null; };
+function finSummary(text) {
+  const d = JSON.parse(new DOMParser().parseFromString(text, 'text/html').getElementById('dati').textContent);
+  return { fine: d.fine, conti: d.conti.map(c => c.nome), mesi: d.mesi.map(m => {
+    const v = m.viste.tutti;
+    return { k: m.k, inCorso: !!m.inCorso, fino: m.fino, e: v.entrate, u: v.nette, r: v.risparmio, lorde: v.lorde, rimb: v.rimborsi, fisse: v.fisse, var: v.variabili, evi: v.evitabili, cat: v.categorie, saldi: d.conti.map(c => m.saldi[c.id] || 0) };
+  }) };
+}
+// Lato computer: ps.st = spento | attivo | errore
+const ps = { st: '', at: '', err: '', busy: false };
+async function finSync() {
+  if (!PN.open || fin.st !== 'ok' || !fin.text || ps.busy) return;
+  ps.busy = true;
+  try {
+    const row = await finRow(), k = await finDB(s => s.get('key'));
+    if (!row || !k || k.user !== user.id || k.salt !== row.salt) { ps.st = row ? 'altrove' : 'spento'; ps.at = row?.updated_at || ''; return; }
+    const txt = JSON.stringify(finSummary(fin.text)), old = await finDecrypt(k.key, row).then(JSON.stringify, () => '');
+    ps.at = txt === old ? row.updated_at : await finSend(k, txt);
+    ps.st = 'attivo';
+  } catch (e) { console.error(e); ps.st = 'errore'; }
+  finally { ps.busy = false; render(); }
+}
+async function finSend(k, txt) {
+  const iv = crypto.getRandomValues(new Uint8Array(12)), at = new Date().toISOString();
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf(user.id) }, k.key, utf(txt));
+  const r = await sb.from('fin_summary').upsert({ user_id: user.id, data: b64(data), iv: b64(iv), salt: k.salt, iter: k.iter, updated_at: at }, { onConflict: 'user_id' });
+  if (r.error) throw r.error;
+  return at;
+}
+async function finSetPw(pw, pw2) {
+  if (ps.busy) return;
+  ps.err = pw.length < FIN_MINPW ? `Servono almeno ${FIN_MINPW} caratteri.` : pw !== pw2 ? 'Le due password non sono uguali.' : '';
+  if (ps.err) return render(true);
+  ps.busy = true; render(true);
+  try {
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16))), k = { key: await finDerive(pw, salt, FIN_ITER), salt, iter: FIN_ITER, user: user.id };
+    ps.at = await finSend(k, JSON.stringify(finSummary(fin.text)));
+    await finDB(s => s.put(k, 'key'));
+    ps.st = 'attivo'; flash('Finanze pronte sul telefono');
+  } catch (e) { console.error(e); ps.err = 'Non sono riuscito a salvare il riassunto. Controlla la connessione e riprova.'; }
+  ps.busy = false; render(true);
+}
+async function finPhoneOff() {
+  if (ps.busy) return;
+  ps.busy = true; ps.err = '';
+  try { const r = await sb.from('fin_summary').delete().eq('user_id', user.id); if (r.error) throw r.error; await finDB(s => s.delete('key')); ps.st = 'spento'; flash('Riassunto cancellato da internet'); }
+  catch (e) { console.error(e); ps.err = 'Non sono riuscito a cancellarlo: riprova.'; }
+  ps.busy = false; render(true);
+}
+function finTelView() {
+  const err = ps.err ? `<p class="finerr" role="alert">${esc(ps.err)}</p>` : '', on = ps.st === 'attivo' || ps.st === 'altrove', d = ps.at ? new Date(ps.at) : null;
+  if (ps.st === 'errore') return '<section class="card"><h2>Non riesco a collegarmi</h2><p class="sub">Controlla la connessione. Se è la prima volta, forse manca la tabella su Supabase.</p><div class="row"><button class="primary" data-act="finresync">Riprova</button></div></section>';
+  const form = `<form class="card" data-form="finpw" data-key="finpw"><h2>${on ? 'Cambia password' : 'Scegli una password'}</h2><p class="sub">Almeno ${FIN_MINPW} caratteri: vanno bene quattro parole a caso. Deve essere diversa dal PIN e da quella dell'agenda.</p>
+    <input type="password" name="pw" autocomplete="new-password" required aria-label="Password" placeholder="Password"><input type="password" name="pw2" autocomplete="new-password" required aria-label="Ripeti la password" placeholder="Ripeti la password">${err}
+    <div class="row"><button class="primary"${ps.busy ? ' disabled' : ''}>${ps.busy ? 'Un momento…' : on ? 'Cambia' : 'Attiva sul telefono'}</button></div><p class="hint">Non posso recuperarla: se la dimentichi, ne scegli un'altra da qui.</p></form>`;
+  return (on ? `<section class="card"><h2>${ps.st === 'attivo' ? 'Attive sul telefono' : 'Serve di nuovo una password'}</h2><p class="sub">${ps.st === 'attivo' ? `Ultimo invio: ${d.getDate()} ${MM[d.getMonth()]} alle ${toHM(d.getHours() * 60 + d.getMinutes())}. Si aggiorna da solo quando apri Finanze qui.` : 'Il telefono mostra ancora gli ultimi dati inviati. Per aggiornarli da questo computer scegli di nuovo una password.'}</p>
+    <div class="row"><button class="ghost" data-act="finteloff"${ps.busy ? ' disabled' : ''}>Togli dal telefono</button></div></section>`
+    : '<section class="card"><h2>Cosa va online</h2><p class="sub">Solo un riassunto cifrato: totali dei mesi, categorie e saldi. I singoli movimenti restano su questo computer.</p></section>') + form;
+}
+// Lato telefono. FL.st: carica | vuoto | errore | password | faceid | blocco | aperto. La chiave si salva solo se si attiva Face ID.
+const FL = { st: '', d: null, m: 0, serie: 'u', err: '', busy: false, row: null, key: null, run: 0 };
+const FACE_KEY = 'agenda-finanze-faceid';
+const faceId = () => { try { const o = JSON.parse(localStorage.getItem(FACE_KEY)); return o && o.user === user?.id ? o.id : ''; } catch (e) { return ''; } };
+const soldi = (c, seg) => { const r = Math.round(Math.abs(c) / 100); return (r && c < 0 ? '−' : r && seg ? '+' : '') + String(r).replace(/\B(?=(\d{3})+$)/g, '.') + ' €'; };
+const finMese = k => cap(MM[+k.slice(5) - 1]);
+const finHere = run => run === FL.run && sheet?.p === 'finp';
+function finLock() { FL.run++; Object.assign(FL, { st: faceId() ? 'blocco' : 'password', d: null, key: null, err: '', busy: false }); }
+function finPhoneOpen() {
+  finLock(); Object.assign(FL, { row: null, serie: 'u' });
+  if (!faceId()) FL.st = 'carica';
+  openSheet({ kind: 'panel', p: 'finp' });
+  if (faceId()) finFace(); else finFetch(FL.run);
+}
+// La riga cifrata resta anche sul telefono, così senza rete si vede l'ultima versione.
+async function finFetch(run) {
+  try {
+    FL.row = await finRow();
+    try { await finDB(s => FL.row ? s.put({ user: user.id, r: FL.row }, 'row') : s.delete('row')); } catch (e) { console.error(e); }
+  } catch (e) {
+    console.error(e);
+    const c = await finDB(s => s.get('row')).catch(() => null);
+    FL.row = c && c.user === user.id ? c.r : null;
+    if (!FL.row) { if (finHere(run)) { FL.st = 'errore'; render(true); } return null; }
+  }
+  if (finHere(run) && (!FL.row || FL.st === 'carica')) { FL.st = FL.row ? 'password' : 'vuoto'; render(true); }
+  return FL.row;
+}
+function finShow(d) { Object.assign(FL, { st: 'aperto', d, m: d.mesi.length - 1, err: '', busy: false, key: null }); render(true); }
+// Safari vuole che la richiesta di Face ID parta subito dal tocco: prima get, poi il resto.
+async function finFace() {
+  if (FL.busy) return;
+  const run = ++FL.run; FL.busy = true; FL.err = ''; FL.st = 'blocco';
+  const ask = navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: unb64(faceId()), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+  render(true);
+  const load = finFetch(run);
+  try {
+    const c = await ask;
+    if (!finHere(run)) return;
+    if (!(new Uint8Array(c.response.authenticatorData)[32] & 4)) throw new Error('volto non verificato');
+    const row = await load, k = await finDB(s => s.get('key'));
+    if (!finHere(run) || !row) { FL.busy = false; return render(true); }
+    if (!k || k.user !== user.id) { Object.assign(FL, { st: 'password', busy: false }); return render(true); }
+    let d; try { d = await finDecrypt(k.key, row); } catch (e) { Object.assign(FL, { st: 'password', busy: false, err: 'La password è stata cambiata dal computer: scrivi quella nuova.' }); return render(true); }
+    if (finHere(run)) finShow(d);
+  } catch (e) {
+    if (!finHere(run)) return;
+    console.error(e.name); Object.assign(FL, { busy: false, err: 'Non ti ho riconosciuto. Riprova o usa la password.' }); render(true);
+  }
+}
+async function finPwEnter(pw) {
+  if (FL.busy) return;
+  const run = FL.run; Object.assign(FL, { busy: true, err: '' }); render(true);
+  try {
+    const row = FL.row || await finFetch(run); if (!finHere(run) || !row) { FL.busy = false; return; }
+    const key = await finDerive(pw, row.salt, row.iter); let d;
+    try { d = await finDecrypt(key, row); } catch (e) { if (finHere(run)) { Object.assign(FL, { busy: false, err: 'Password sbagliata.' }); render(true); } return; }
+    if (!finHere(run)) return;
+    const can = await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().catch(() => false);
+    if (!finHere(run)) return;
+    if (faceId()) { await finDB(s => s.put({ key, salt: row.salt, iter: row.iter, user: user.id }, 'key')).catch(console.error); return finHere(run) && finShow(d); }
+    if (!can) return finShow(d);
+    Object.assign(FL, { st: 'faceid', key: { key, salt: row.salt, iter: row.iter, user: user.id }, d, busy: false }); render(true);
+  } catch (e) { console.error(e); if (finHere(run)) { Object.assign(FL, { busy: false, err: 'Qualcosa non ha funzionato: riprova.' }); render(true); } }
+}
+async function finFaceOn() {
+  if (FL.busy) return;
+  const run = FL.run, { key, d } = FL; FL.busy = true; FL.err = '';
+  const ask = navigator.credentials.create({ publicKey: { rp: { name: 'La mia agenda' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'Finanze', displayName: 'Finanze' }, challenge: crypto.getRandomValues(new Uint8Array(32)),
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'discouraged', userVerification: 'required' }, attestation: 'none', timeout: 60000 } });
+  render(true);
+  try {
+    const c = await ask;
+    if (!finHere(run)) return;
+    await finDB(s => s.put(key, 'key'));
+    localStorage.setItem(FACE_KEY, JSON.stringify({ user: user.id, id: b64(c.rawId) }));
+    if (finHere(run)) finShow(d);
+  } catch (e) { console.error(e.name); if (finHere(run)) { Object.assign(FL, { busy: false, err: 'Face ID non attivato. Puoi riprovare o entrare senza.' }); render(true); } }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && FL.st === 'aperto') { finLock(); render(true); } });
+// Uscendo dall'agenda si dimentica tutto ciò che apre le finanze su questo dispositivo.
+async function finLogout() {
+  finLock(); FL.row = null; pinLock(); ps.st = '';
+  try { localStorage.removeItem(FACE_KEY); } catch (e) {}
+  try { await finDB(s => s.delete('key')); await finDB(s => s.delete('row')); } catch (e) { console.error(e); }
+}
+function finPhone() {
+  if (FL.st !== 'aperto') {
+    const err = `<p class="perr" role="alert">${esc(FL.err)}</p>`, dis = FL.busy ? ' disabled' : '';
+    const [t, s, more] = {
+      carica: ['Un momento…', 'Cerco il riassunto delle tue finanze.', ''],
+      vuoto: ['Attivale dal computer', 'Apri Finanze sul computer e premi <b>Telefono</b>: scegli una password e le ritrovi qui.', ''],
+      errore: ['Non riesco a collegarmi', 'Controlla la connessione e riprova.', '<button class="primary" data-act="finpage">Riprova</button>'],
+      password: ['Scrivi la password', 'Quella scelta sul computer per vedere le finanze qui.', `<form data-form="finopenpw" data-key="fop"><input type="password" name="pw" autocomplete="off" autocapitalize="off" required aria-label="Password delle finanze">${err}<button class="primary"${dis}>${FL.busy ? 'Un momento…' : 'Apri'}</button></form>${faceId() ? `<button class="ghost" data-act="finface"${dis}>Usa Face ID</button>` : ''}`],
+      faceid: ['Entrare con Face ID?', 'La prossima volta basta il volto, senza scrivere la password.', `${err}<button class="primary" data-act="finfaceon"${dis}>Attiva Face ID</button><button class="ghost" data-act="finfaceno"${dis}>Non ora</button>`],
+      blocco: ['Finanze bloccate', 'Si richiudono da sole quando esci.', `${err}<button class="primary" data-act="finface"${dis}>${FL.busy ? 'Un momento…' : 'Sblocca con Face ID'}</button><button class="ghost" data-act="finusepw">Usa la password</button>`],
+    }[FL.st];
+    return `<div class="one flk" data-key="flk-${FL.st}"><section class="pcard lit"><span class="ic">${svg('lock')}</span><h2>${t}</h2><p>${s}</p>${more}</section></div>`;
+  }
+  const M = FL.d.mesi, i = FL.m, m = M[i], tot = x => x.saldi.reduce((a, b) => a + b, 0), prev = i ? tot(M[i - 1]) : null, t = tot(m), [eu, ce] = [soldi(Math.trunc(t / 100) * 100).replace(' €', ''), String(Math.abs(t) % 100).padStart(2, '0')];
+  const hero = `<section class="pcard lit fhero"><div class="fnav"><button class="wbt" data-act="finm" data-v="${i - 1}" aria-label="Mese precedente"${i ? '' : ' disabled'}>${svg('left')}</button><p><b>${finMese(m.k)} ${m.k.slice(0, 4)}</b><span>${m.inCorso ? `fino al ${m.fino}` : 'mese intero'}</span></p><button class="wbt" data-act="finm" data-v="${i + 1}" aria-label="Mese successivo"${i < M.length - 1 ? '' : ' disabled'}>${svg('right')}</button></div>
+    <p class="fpat"><span>Patrimonio</span><b>${eu}<small>,${ce} €</small></b><em>${prev === null ? 'primo mese dei tuoi dati' : `${soldi(t - prev, true)} ${m.inCorso ? 'da inizio mese' : 'nel mese'}`}</em></p></section>`;
+  const kpis = [[soldi(m.e), 'entrate'], [soldi(m.u), 'uscite'], [soldi(m.r, true), 'risparmio']];
+  const S3 = { u: ['Uscite', x => x.u], e: ['Entrate', x => x.e], p: ['Patrimonio', tot] }, val = S3[FL.serie][1];
+  const da = Math.max(0, Math.min(i - 11, M.length - 12)), vis = M.slice(da, da + 12), mx = Math.max(1, ...vis.map(val)) * 1.04, med = M.filter(x => !x.inCorso), avg = med.length ? med.reduce((a, x) => a + val(x), 0) / med.length : 0;
+  const mesi = `<div class="tseg" role="group" aria-label="Cosa guardare">${Object.entries(S3).map(([k, [l]]) => `<button data-act="finser" data-v="${k}" aria-pressed="${k === FL.serie}">${l}</button>`).join('')}</div>
+    <div class="wread"><p aria-live="polite"><b>${finMese(m.k)}: ${soldi(val(m))}</b><span>${FL.serie === 'p' ? `a fine periodo` : `media dei mesi interi: ${soldi(avg)}`}</span></p></div>
+    <div class="wc" data-key="fc">${vis.map((x, j) => `<button data-act="finm" data-v="${da + j}" aria-pressed="${da + j === i}" aria-label="${finMese(x.k)}: ${soldi(val(x))}"><i style="height:${Math.max(1.5, val(x) / mx * 100).toFixed(1)}%"></i></button>`).join('')}</div>
+    <div class="wx" aria-hidden="true">${vis.map(x => `<span>${MM[+x.k.slice(5) - 1].slice(0, 3)}</span>`).join('')}</div>`;
+  const c = m.cat.length > 8 ? [...m.cat.slice(0, 7), ['Tutte le altre', m.cat.slice(7).reduce((a, x) => a + x[1], 0)]] : m.cat;
+  const cats = c.length ? `${hbars(c.map(([n, v]) => [esc(n), v]), Math.max(...c.map(x => x[1])), soldi)}<p class="hint">Pagato ${soldi(m.lorde)}${m.rimb ? `, di cui ${soldi(m.rimb)} rimborsati` : ''}.</p>` : '<p class="sub">Nessuna spesa in questo mese.</p>';
+  const conti = `<div class="fsub">Saldi a fine periodo</div>${hbars(FL.d.conti.map((n, j) => [esc(n), m.saldi[j]]), Math.max(1, ...m.saldi), soldi)}
+    <div class="fsub">Come hai speso</div>${hbars([['Spese fisse', m.fisse], ['Variabili', m.var], ['Evitabili', m.evi]], Math.max(1, m.fisse, m.var), soldi)}<p class="hint">Le evitabili sono già comprese nelle variabili.</p>`;
+  return onePage('ofi', hero, kpis, [['Mesi', 'Mese per mese', mesi], ['Categorie', 'Per categoria', cats], ['Conti', 'Conti e tipi di spesa', conti]]);
+}
+// ---------- PIN delle finanze sul computer ----------
+// Tiene lontani i curiosi: non cifra il file sul disco. Si salva solo l'impronta del PIN (PBKDF2), su questo computer.
+const PN = { open: false, d: '', first: '', err: '', busy: false, ask: false };
+const PIN_KEY = 'agenda-pin-finanze', PIN_LOCK = 300000;
+const pinGet = () => { try { return JSON.parse(localStorage.getItem(PIN_KEY)); } catch (e) { return null; } };
+const pinPut = o => localStorage.setItem(PIN_KEY, JSON.stringify(o));
+const pinHash = async (p, salt) => b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64(salt), iterations: 300000 }, await crypto.subtle.importKey('raw', utf(p), 'PBKDF2', false, ['deriveBits']), 256));
+function pinLock() { Object.assign(PN, { open: false, d: '', first: '', err: '', ask: false }); if (['finup', 'fintel'].includes(sheet?.p)) sheet = null; }
+const pinWait = () => Math.max(0, (pinGet()?.until || 0) - Date.now());
+async function pinKey(n) {
+  if (PN.busy || PN.open || PN.ask || pinWait()) return;
+  PN.err = ''; PN.d = n === 'x' ? PN.d.slice(0, -1) : PN.d + n; render(true);
+  if (PN.d.length < 4) return;
+  PN.busy = true;
+  const d = PN.d, o = pinGet();
+  try {
+    await new Promise(r => setTimeout(r, 120));   // il quarto pallino si fa vedere
+    if (!o && !PN.first) { PN.first = d; return; }
+    if (!o && d !== PN.first) { PN.first = ''; PN.err = 'I due PIN non coincidono: ricomincia.'; return; }
+    if (!o) { const salt = b64(crypto.getRandomValues(new Uint8Array(16))); pinPut({ salt, h: await pinHash(d, salt), n: 0, until: 0 }); }
+    else if (await pinHash(d, o.salt) !== o.h) {
+      o.n = (o.n || 0) + 1; PN.err = 'PIN sbagliato.';
+      if (o.n % 5 === 0) { o.until = Date.now() + 30000; PN.err = 'Troppi tentativi: riprova tra 30 secondi.'; setTimeout(() => { PN.err = ''; render(true); }, 30100); }
+      pinPut(o); return;
+    } else pinPut({ ...o, n: 0, until: 0 });
+    if (deskTab !== 'fin') return;
+    Object.assign(PN, { open: true, first: '' }); finOpen(true);
+  } catch (e) { console.error(e); PN.err = 'Qualcosa non ha funzionato: riprova.'; }
+  finally { PN.d = ''; PN.busy = false; render(true); }
+}
+async function pinReset() { localStorage.removeItem(PIN_KEY); pinLock(); try { await finDB(s => s.delete('key')); } catch (e) { console.error(e); } await finForget(); }
+document.addEventListener('keydown', e => {
+  if (!user || !isDesk() || deskTab !== 'fin' || PN.open || sheet || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^\d$/.test(e.key)) pinKey(e.key); else if (e.key === 'Backspace') { e.preventDefault(); pinKey('x'); }
+});
+let pinHid = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) pinHid = Date.now(); else if (PN.open && up.st !== 'lavoro' && Date.now() - pinHid > PIN_LOCK) { pinLock(); render(true); } });
+function pinView() {
+  if (PN.ask) return `<section class="finv glass" data-key="pinask"><span class="ic">${svg('lock')}</span><h2>PIN dimenticato?</h2><p>Scegli un PIN nuovo e poi di nuovo il file <b>dashboard.html</b>. Le finanze non si perdono. Se le usi sul telefono, dovrai riscegliere anche quella password.</p><button class="primary" data-act="pinreset">Ricomincia</button><div class="row"><button class="ghost" data-act="pinask">Torna indietro</button></div></section>`;
+  const has = !!pinGet(), w = pinWait(), err = PN.err || (w ? 'Troppi tentativi: aspetta qualche secondo.' : '');
+  const [t, s] = has ? ['Finanze bloccate', 'Scrivi il tuo PIN.'] : PN.first ? ['Ripeti il PIN', 'Scrivilo un’altra volta per conferma.'] : ['Scegli un PIN', 'Quattro cifre, per aprire le finanze su questo computer.'];
+  return `<section class="finv glass pin" data-key="pin"><span class="ic">${svg('lock')}</span><h2>${t}</h2><p>${s}</p><div class="pdots${PN.err ? ' no' : ''}" role="img" aria-label="${PN.d.length} cifre su 4">${[0, 1, 2, 3].map(i => `<i class="${i < PN.d.length ? 'on' : ''}"></i>`).join('')}</div>
+    <p class="perr" role="alert">${err}</p><div class="pkeys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, 'x'].map(n => n === '' ? '<span></span>' : `<button data-act="pinkey" data-v="${n}" aria-label="${n === 'x' ? 'Cancella' : n}">${n === 'x' ? svg('left') : n}</button>`).join('')}</div>
+    ${has ? '<button class="plink" data-act="pinask">PIN dimenticato?</button>' : '<p class="hint">Puoi usare anche la tastiera.</p>'}</section>`;
+}
 function finView() {
+  if (!PN.open) return pinView();
   if (fin.st === 'ok') return `<iframe class="finf" data-key="fin" title="Le mie finanze" sandbox="allow-scripts" src="${fin.url}"></iframe>`;
   const T = {
     vuoto: ['Collega le tue finanze', 'Scegli il file <b>dashboard.html</b> nella cartella <b>finanza \\ risultati</b>. La prossima volta lo ritrovo da solo.', 'finpick', 'Scegli il file'],
@@ -806,7 +1039,7 @@ function finView() {
     sbagliato: ['Non è la dashboard', `Il file <b>${esc(fin.name)}</b> non è quello delle finanze. Cerca <b>dashboard.html</b> in finanza \\ risultati.`, 'finpick', 'Scegli un altro file'],
     manca: ['Non trovo il file', 'Forse è stato spostato o rinominato. Sceglilo di nuovo.', 'finpick', 'Scegli il file'],
   }[fin.st];
-  return `<section class="finv glass" data-key="finv"><span class="ic">${svg('fin')}</span><h2>${T[0]}</h2><p>${T[1]}</p><button class="primary" data-act="${T[2]}">${T[3]}</button><p class="hint">Resta tutto su questo computer: niente viene caricato su internet.</p></section>`;
+  return `<section class="finv glass" data-key="finv"><span class="ic">${svg('fin')}</span><h2>${T[0]}</h2><p>${T[1]}</p><button class="primary" data-act="${T[2]}">${T[3]}</button><p class="hint">Il file resta su questo computer: non viene caricato su internet.</p></section>`;
 }
 // Colori dell'agenda per la dashboard. Pervinca = dati, oro = numeri, titoli e ciò che è scelto.
 const FIN_DARK = `:root:root{color-scheme:dark;--k:.62;--bg2:#0a0d1a;--glass:rgba(165,180,255,.03);--glass-hi:rgba(168,184,255,.11);--chip:rgba(168,184,255,.12);--stroke:rgba(180,194,255,.15);--gloss:rgba(200,212,255,.05);--shadow:0 14px 30px -18px rgba(0,0,0,.9);
@@ -949,7 +1182,7 @@ function viewGiorno() {
 // ---------- Schermate intere ----------
 // Alcuni riquadri aprono una schermata vera (sheet.kind = 'page') invece del pannello: comandi, grafici e
 // statistiche. Per aggiungerne una: una voce in PAGES con titolo e funzione. Per ora acqua, abitudini e allenamenti.
-const PAGES = { water: ['Acqua', waterPage], habits: ['Abitudini', habitsPage], wtrain: ['Allenamenti', trainPage] };
+const PAGES = { water: ['Acqua', waterPage], habits: ['Abitudini', habitsPage], wtrain: ['Allenamenti', trainPage], finp: ['Finanze', finPhone] };
 let waterRange = '7', waterSel = '';   // periodo del grafico e barra scelta
 const litri = n => (n * WATER.ml / 1000).toLocaleString('it-IT', { maximumFractionDigits: 2 });
 const bicch = n => n === 1 ? '1 bicchiere' : `${String(n).replace('.', ',')} bicchieri`;
@@ -1103,7 +1336,7 @@ function waterPage() {
 }
 function pageView(p = sheet.p, below = false) {
   const [title, fn] = PAGES[p];
-  return `<div class="page" data-key="page-${p}"${below ? ' inert' : ''} role="dialog" aria-modal="true" aria-label="${title}"><header class="phd"><button class="rbtn glass" data-act="close" aria-label="Indietro">${svg('left')}</button><div class="tx"><h1>${title}</h1><p>${longDate(new Date())}</p></div></header>${fn()}</div>`;
+  return `<div class="page" data-key="page-${p}"${below ? ' inert' : ''} role="dialog" aria-modal="true" aria-label="${title}"><header class="phd"><button class="rbtn glass" data-act="close" aria-label="Indietro">${svg('left')}</button><div class="tx"><h1>${title}</h1><p>${p === 'finp' && FL.st === 'aperto' ? `Movimenti fino al ${longDate(parse(FL.d.fine)).toLowerCase()}` : longDate(new Date())}</p></div></header>${fn()}</div>`;
 }
 
 // Contenuto dei pannelli (tappa 1: le funzioni di sempre; il nuovo aspetto arriva alla tappa 2).
@@ -1189,6 +1422,7 @@ function panelBody(p) {
     return ['Impegni fissi', `<ul class="ag">${fixedSummary().map(([n, w, t]) => `<li><span class="tm" style="white-space:normal;font-size:13px">${esc(w)}</span><span class="dot"></span><span class="tt">${esc(n)}${t ? `<small class="why">${esc(t)}</small>` : ''}</span><span></span></li>`).join('')}</ul>
       <p class="hint">Si cambiano in config.js. Per saltarne o spostarne uno solo un giorno usa ⋯ nell'agenda di quel giorno.</p>`];
   }
+  if (p === 'fintel') return ['Finanze sul telefono', finTelView()];
   if (p === 'finup') return ['Carica estratti', finUpView()];
   if (p === 'menu') {
     const pr = pushState === 'on' ? `<section class="card"><h2>Notifiche</h2><p class="sub">Attive:</p>${pushList}<div class="row"><button class="ghost" data-act="pushtest">Invia notifica di prova</button></div></section>` : pushCard();
@@ -1196,7 +1430,7 @@ function panelBody(p) {
     const tema = `<section class="card"><h2>Tema</h2><div class="tseg" role="group" aria-label="Tema">${[['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([k, l]) =>
       `<button data-act="theme" data-v="${k}" aria-pressed="${th === k}">${l}</button>`).join('')}</div>
       <p class="hint">Automatico segue la modalità chiara o scura dell'iPhone.</p></section>`;
-    return ['Impostazioni', `${tema}${pr}${isDesk() && fin.name ? `<section class="card"><h2>Finanze</h2><p class="sub">File collegato: ${esc(fin.name)}. Resta solo su questo computer.</p><div class="row"><button class="ghost" data-act="finpick">Cambia file</button><button class="ghost" data-act="finforget">Scollega</button></div></section>` : ''}<div class="foot"><button class="ghost" data-act="export">Scarica backup</button><button class="ghost" data-act="logout">Esci</button></div><p class="hint center">Versione ${VERSION}</p>`];
+    return ['Impostazioni', `${tema}${pr}${isDesk() && PN.open && fin.name ? `<section class="card"><h2>Finanze</h2><p class="sub">File collegato: ${esc(fin.name)}. I movimenti restano solo su questo computer.</p><div class="row"><button class="ghost" data-act="finpick">Cambia file</button><button class="ghost" data-act="finforget">Scollega</button></div></section>` : ''}<div class="foot"><button class="ghost" data-act="export">Scarica backup</button><button class="ghost" data-act="logout">Esci</button></div><p class="hint center">Versione ${VERSION}</p>`];
   }
   return ['', ''];
 }
@@ -1403,7 +1637,7 @@ function viewMese() {
 }
 
 // Icona e riga di riepilogo di ogni pannello.
-const PANEL_ICON = { finup: 'fin', ring: 'target', habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
+const PANEL_ICON = { finup: 'fin', fintel: 'fin', ring: 'target', habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
   whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', someday: 'inbox', review: 'repeat', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', fixed: 'pin' };
 const longDate = d => `${GG[d.getDay()]} ${d.getDate()} ${MM[d.getMonth()]}`;
 const impegni = n => n === 1 ? '1 impegno' : `${n} impegni`;
@@ -1429,6 +1663,7 @@ function panelSub(p) {
     case 'goals': { const g = Object.values(S.goals).filter(x => x.month === mk); return g.length ? `${g.filter(x => x.done).length} di ${g.length} raggiunti` : cap(MM[first.getMonth()]); }
     case 'fixed': return 'Da config.js';
     case 'menu': return 'Versione ' + VERSION;
+    case 'fintel': return 'Solo da guardare, protette da password';
     case 'finup': return 'Revolut e Trade Republic, in formato CSV';
     default: return '';
   }
@@ -1592,10 +1827,23 @@ app.addEventListener('click', async e => {
   else if (a === 'trday') { trDay = b.dataset.k; render(true); }
   else if (a === 'trweek') { trWeek = b.dataset.k; render(true); }
   else if (a === 'habweek') { habWeek = b.dataset.k; render(true); }
-  else if (a === 'dtab') { deskTab = b.dataset.v; if (deskTab === 'fin') finOpen(true); else try { localStorage.setItem(DESK_KEY, deskTab); } catch (x) {} render(true); }
+  else if (a === 'dtab') { if (b.dataset.v !== deskTab) pinLock(); deskTab = b.dataset.v; if (deskTab !== 'fin') try { localStorage.setItem(DESK_KEY, deskTab); } catch (x) {} render(true); }
   else if (a === 'finpick') finPick();
   else if (a === 'finopen') finOpen(true);
   else if (a === 'finforget') finForget();
+  else if (a === 'fintel') { ps.err = ''; openSheet({ kind: 'panel', p: 'fintel' }); }
+  else if (a === 'finteloff') finPhoneOff();
+  else if (a === 'finresync') finSync();
+  else if (a === 'finpage') finPhoneOpen();
+  else if (a === 'finface') finFace();
+  else if (a === 'finfaceon') finFaceOn();
+  else if (a === 'finfaceno') finShow(FL.d);
+  else if (a === 'finusepw') { FL.run++; Object.assign(FL, { st: 'password', busy: false, err: '' }); render(true); }
+  else if (a === 'finm') { FL.m = +b.dataset.v; render(true); }
+  else if (a === 'finser') { FL.serie = b.dataset.v; render(true); }
+  else if (a === 'pinkey') pinKey(b.dataset.v);
+  else if (a === 'pinask') { PN.ask = !PN.ask; render(true); }
+  else if (a === 'pinreset') pinReset();
   else if (a === 'finup') finUpOpen();
   else if (a === 'finfiles') finUpPick();
   else if (a === 'findir') finUpDir();
@@ -1627,7 +1875,7 @@ app.addEventListener('click', async e => {
   else if (a === 'mo') goMonth(+b.dataset.v);
   else if (a === 'sel') { selDay = b.dataset.d; render(true); }
   else if (a === 'swap') { signup = !signup; render(true); }
-  else if (a === 'logout') { await sb.auth.signOut(); user = null; for (const k of ['days', 'tasks', 'goals']) S[k] = {}; try { localStorage.removeItem(CACHE); } catch (x) {} render(true); }
+  else if (a === 'logout') { await finLogout(); await sb.auth.signOut(); user = null; for (const k of ['days', 'tasks', 'goals']) S[k] = {}; try { localStorage.removeItem(CACHE); } catch (x) {} render(true); }
   else if (a === 'export') {
     const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), ...S }, null, 2)], { type: 'application/json' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'agenda-backup-' + iso(new Date()) + '.json'; link.click();
@@ -1832,6 +2080,8 @@ app.addEventListener('submit', async e => {
     if (!r.data.session) { err.textContent = 'Account creato: conferma dal link nell’email, poi accedi.'; signup = false; return; }
     user = r.data.session.user; render(true); loadAll(); pushInit(); return;
   }
+  if (f.dataset.form === 'finpw') return finSetPw(String(fd.get('pw')), String(fd.get('pw2')));
+  if (f.dataset.form === 'finopenpw') return finPwEnter(String(fd.get('pw')));
   if (f.dataset.form === 'fxtime') { const t = String(fd.get('t') || ''); if (t) { setFx(f.dataset.d, f.dataset.k, { t }); flash('Orario cambiato solo per questo giorno'); } return; }
   const raw = String(fd.get('title') || '').trim(), title = (f.dataset.form === 'task' && parseQuick(raw)?.title) || raw; if (!title) return;
   if (f.dataset.form === 'task' || f.dataset.form === 'edit' || f.dataset.form === 'someday') {

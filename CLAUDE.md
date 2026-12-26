@@ -96,7 +96,15 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   `documenti/finanza`, letto dal disco (File System Access, collegamento ricordato in IndexedDB `agenda-finanze`), in un iframe
   `sandbox="allow-scripts"` senza internet. Il file non viene mai caricato, copiato o salvato; colori dell'agenda aggiunti al volo
   (`FIN_DARK`/`FIN_LIGHT`/`FIN_CSS`), sezioni cambiate da `FIN_JS`. Si rilegge da solo quando il file cambia (`finFresh`).
-  Nessun importo nelle altre schermate, niente sul telefono (scelta dell'utente).
+  Nessun importo nelle altre schermate.
+- **PIN delle finanze** (`pinView`, `pinKey`, solo computer): 4 cifre, impronta PBKDF2 in localStorage `agenda-pin-finanze`, attesa di 30 s ogni
+  5 errori, si richiude cambiando sezione o dopo 5 minuti fuori. Tiene lontani i curiosi: non cifra il file sul disco. "PIN dimenticato" scollega il file.
+- **Finanze sul telefono** (`finPhone`, pulsante € nel livello Mese; nel Giorno taglierebbe i titoli lunghi): sola lettura, in una visuale.
+  Il computer (`finSync`, pannello **Telefono**) manda a `fin_summary` un riassunto (`finSummary`: totali, categorie, saldi, **mai i movimenti**) cifrato
+  AES-GCM con chiave PBKDF2 dalla password dell'utente, mai salvata né inviata; si aggiorna quando si apre Finanze sul computer.
+  Sul telefono la password si scrive una volta, poi Face ID (WebAuthn, `finFaceOn`/`finFace`): la chiave resta in IndexedDB, non esportabile, solo
+  se Face ID è attivo. Face ID è un controllo dell'app, non cifra la chiave. Si richiude uscendo dall'app; "Esci" cancella chiave e copia locale.
+  Prova: `_prova/build-finvero.py` → `finvero.html` (dati inventati, Face ID simulato).
 - **Carica estratti** (`up`, `finUp*`): i CSV vanno in `finanza/da-caricare` (unica cartella scrivibile) con `richiesta.json`; il
   collegamento `agenda-finanze:` avvia `finanza/programma/carica.py`, che risponde con `esito.json`. Il collegamento si crea con il doppio
   clic dell'utente su `finanza/collega-agenda.bat` (dal terminale di Claude il registro resta nell'area privata dell'app).
@@ -146,6 +154,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   Non sono "fatti": l'app non li barra. Nel calendario cerchietto vuoto (`.mk.rm`), nelle agende stella in cima.
   Trasformare un'attività in reminder (o viceversa) crea una riga con id nuovo e cancella la vecchia.
 - `goals`: obiettivi del mese con `month` ("AAAA-MM").
+- `fin_summary` (chiave `user_id`, `migrazione_finanze.sql`): riassunto cifrato delle finanze (`data`, `iv`, `salt`, `iter`), illeggibile senza password.
 - `push_subs` (chiave `endpoint`): iscrizioni alle notifiche push del telefono
   (`user_id`, `p256dh`, `auth`), con RLS come le altre tabelle.
 - Permessi: il progetto Supabase NON dà in automatico i permessi sulle tabelle nuove; servono i

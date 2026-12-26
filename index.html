@@ -222,6 +222,15 @@ option{background:var(--sheet)}
 .finv{flex:none;align-self:center;margin:auto;width:min(460px,100%);padding:34px 30px 24px;border-radius:28px;border-color:var(--edge);text-align:center;--a:.3;--b:.1}
 .finv .ic{display:inline-grid;width:52px;height:52px;border-radius:16px;color:var(--num)}.finv .ic svg{width:28px;height:28px}
 .finv h2{margin:14px 0 6px;font:700 30px/1.1 var(--cond);color:var(--num)}.finv p{margin:0 0 18px;color:var(--mut)}.finv p b{color:var(--ink)}.finv .hint{margin:16px 0 0}
+.ofi .fnav{display:flex;align-items:center;gap:8px}.fnav p{flex:1;margin:0;text-align:center}.fnav b{display:block;font:700 22px/1.1 var(--cond);color:var(--tit)}.fnav span{font-size:12.5px;color:var(--mut)}.fnav .wbt{width:44px;height:44px}.fnav .wbt:disabled{opacity:.3}
+.fpat{margin:8px 0 0;text-align:center}.fpat span,.fpat em{display:block;font-style:normal;font-size:13px;color:var(--mut)}.fpat b{display:block;font:700 54px/1 var(--cond);color:var(--num);margin:2px 0}.fpat b small{font-size:28px}
+.ofi .k3 b{font-size:24px;white-space:nowrap}.ofi .hbs li{grid-template-columns:9.4em 1fr 3.9em;gap:8px}.ofi .hbs li>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ofi .hbs b{white-space:nowrap}
+.fsub{flex:none;margin:2px 0;font-weight:700;font-size:13.5px;color:var(--tit)}.fsub~.fsub{margin-top:10px}
+.flk{justify-content:center;position:relative}.flk .pcard{text-align:center;padding:30px 22px}.flk .ic,.pin .ic{display:inline-grid;place-items:center;width:52px;height:52px;border-radius:16px;color:var(--num)}.flk .ic svg,.pin .ic svg{width:27px;height:27px}.flk h2{margin:12px 0 4px!important;font:700 30px/1.1 var(--cond)!important;color:var(--num)!important}.flk p{margin:0 0 18px;color:var(--mut)}.flk .primary{width:100%}
+.finv.pin{width:360px;padding:26px 28px 18px}.pin h2{margin-top:10px}.pin p{margin-bottom:12px}.pdots{display:flex;justify-content:center;gap:16px}.pdots i{width:15px;height:15px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ring)}.pdots i.on{background:var(--ring)}.pdots.no{animation:pno .35s}@keyframes pno{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.pin .perr{min-height:20px;margin:8px 0;font-size:13.5px;color:var(--ink)}.pkeys{display:grid;grid-template-columns:repeat(3,64px);justify-content:center;gap:9px 18px}.pkeys button{height:54px;border:1px solid var(--stroke);border-radius:18px;background:var(--glass-hi);color:var(--ink);font:700 25px/1 var(--cond);cursor:pointer}.pkeys svg{width:20px;height:20px}.pin .hint{margin:12px 0 0}
+.flk .primary+.ghost,.flk form+.ghost{width:100%;margin-top:10px}.flk input{width:100%;text-align:center}.flk .perr{min-height:20px;margin:8px 0;font-size:13.5px;color:var(--ink)}.flk p b{color:var(--ink)}
+.plink{min-height:44px;margin-top:8px;border:0;background:none;color:var(--mut);font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer}[data-form=finpw] input{width:100%;margin-top:8px}
 .finadd{white-space:nowrap}
 .findrop{width:100%;min-height:170px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:20px;border:1.5px dashed var(--edge);border-radius:22px;background:var(--glass-hi);color:var(--ink);font:inherit;text-align:center}
 button.findrop{cursor:pointer}.findrop b{font:700 24px/1.15 var(--cond);color:var(--num)}.findrop span{color:var(--mut)}.findrop.on{border-style:solid;border-color:var(--ring)}
@@ -567,8 +576,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-26.3"></script>
+<script src="config.js?v=2026-12-26.4"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-26.3"></script>
+<script src="app.js?v=2026-12-26.4"></script>
 </body>
 </html>

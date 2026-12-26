@@ -82,6 +82,22 @@ drop policy if exists "solo le mie iscrizioni" on public.push_subs;
 create policy "solo le mie iscrizioni" on public.push_subs
   for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 
+-- Riassunto cifrato delle finanze per il telefono (una riga per utente)
+create table if not exists public.fin_summary (
+  user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  data text not null,
+  iv text not null,
+  salt text not null,
+  iter integer not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.fin_summary enable row level security;
+revoke all on table public.fin_summary from anon;
+grant select, insert, update, delete on table public.fin_summary to authenticated;
+drop policy if exists "solo le mie finanze" on public.fin_summary;
+create policy "solo le mie finanze" on public.fin_summary
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
 -- Aggiorna updated_at quando cambi un giorno
 create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
 begin new.updated_at = now(); return new; end $$;
