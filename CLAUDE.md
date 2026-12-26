@@ -78,7 +78,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   Giorni (alto, impegno principale per giorno: `mainOf`), Allenamenti (fatti/previsti da piano
   in config.js + abitudine `allen`), Prima o poi, Review della settimana (checklist; spunte
   salvate SOLO nel telefono in localStorage `agenda-review-<lunedì>`).
-- **Mese** (`viewMese`): Calendario 2×2 (sfondo più blu = più abitudini, oggi giallo, un
+- **Mese** (`viewMese`): Calendario 2×2 (sfondo più blu = più abitudini, oggi con il bordo d'oro, un
   segno per attività inserita (`dayMarks`: pallino = impegno, lineetta = scadenza aperta, max 4
   e poi "+"; gli impegni fissi non contano; gli impegni su più giorni sono invece una lineetta arrotondata
   in fondo a ogni casella, staccata dalle vicine e sempre alla stessa altezza, `spanLanes`/`spanBars`, al massimo 2 corsie), tocco = pannello del giorno), Scadenze (del mese + in arrivo), Obiettivi
@@ -170,9 +170,11 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - A ogni pubblicazione che cambia `app.js` o `config.js`, aumenta la versione in **tre punti
   uguali**: `VERSION` in `app.js` e i due `?v=` in `index.html`. Senza, l'iPhone può continuare
   a usare i file vecchi (la versione è mostrata in fondo alla pagina per controllarla).
-- Stile **"notte e oro"** (bozza C scelta dall'utente il 25/12/2026, colori misurati dal suo video): sfondo **blu scurissimo, quasi nero** (l'utente non lo vuole acceso), riquadri nero
-  caldo con **bordo dorato sottile** (`--edge`), tutti uguali nel tema scuro (scelta dell'utente: nessun riquadro blu; `--lit` = `--glass`), nel chiaro il principale è azzurrino (`--lit`), **pervinca** `--solid` = fatto e pulsanti principali,
-  **oro** `--hi`/`--num`/`--tit` = numeri, titoli, oggi, linea "adesso". Il livello attivo ha solo il **contorno** d'oro, non lo sfondo pieno.
+- Stile **"notte e oro" a vetro** (scelte dell'utente, 25 e 26/12/2026, dal suo video): sfondo **blu così scuro che sembra nero** (non schiarirlo),
+  riquadri di **vetro scuro** semitrasparenti con **bordo dorato sottile** (`--edge`): la luce blu parte dall'alto a sinistra e sfuma da un riquadro
+  all'altro (`--a`/`--b` per riquadro, `--g` direzione, `--k` intensità generale, 0 nel tema chiaro). Nel chiaro i riquadri sono pieni e il principale
+  azzurrino (`--lit`). **Pervinca** `--solid` = fatto e pulsanti principali, **oro** `--hi`/`--num`/`--tit` = numeri, titoli, linea "adesso".
+  Livello attivo, scheda attiva, **oggi nel calendario** e giorno scelto hanno solo il **contorno** d'oro (`--ring`), mai lo sfondo pieno.
   `--warm` (bronzo) = barre sotto l'obiettivo, `--water` = acqua.
   Titoli e numeri in Barlow Condensed (`--cond`), testo in Inter. Tema scuro predefinito finché l'utente non sceglie; il chiaro usa
   la stessa famiglia di colori. Le variabili scure sono scritte due volte (`prefers-color-scheme: dark` e `[data-theme=dark]`).
