@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-26.4';
+const VERSION = '2026-12-26.5';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -553,17 +553,16 @@ let popKey = '';   // abitudine appena spuntata (per la piccola animazione)
 
 // Tema: automatico (segue l'iPhone), chiaro o scuro. Ricordato solo su questo telefono.
 const THEME_KEY = 'agenda-tema';
-let themeMem = 'dark';   // finché non scegli, l'agenda è scura
-function getTheme() { try { return localStorage.getItem(THEME_KEY) || themeMem; } catch (e) { return themeMem; } }
+// Blu ('dark'), Rosso ('red'), Bianco ('light'). Chi aveva "Automatico" o non ha mai scelto vede il Blu.
+const THEMES = [['dark', 'Blu', '#010208'], ['red', 'Rosso', '#080102'], ['light', 'Bianco', '#eef1fa']];
+let themeMem = 'dark';
+function getTheme() { let t = themeMem; try { t = localStorage.getItem(THEME_KEY) || t; } catch (e) {} return THEMES.some(x => x[0] === t) ? t : 'dark'; }
 function applyTheme(t) {
-  const r = document.documentElement;
-  if (t === 'light' || t === 'dark') r.dataset.theme = t; else delete r.dataset.theme;
-  const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-  for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute('content', dark ? '#010208' : '#eef1fa');
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEMES.find(x => x[0] === t)[2]);
 }
 function setTheme(t) { themeMem = t; try { localStorage.setItem(THEME_KEY, t); } catch (e) {} applyTheme(t); finBuild(); render(true); }
 applyTheme(getTheme());
-matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { applyTheme(getTheme()); finBuild(); render(true); });
 
 // Intestazione (data piccola + titolo grande, pulsanti + e ⋯) e selettore dei tre livelli.
 function shellHead(v) {
@@ -649,10 +648,10 @@ async function finFont() {
 // Il file com'è, più i colori dell'agenda (FIN_CSS) e il divieto di collegarsi a internet.
 function finBuild() {
   if (!fin.text) return;
-  const t = getTheme(), dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const t = getTheme();
   const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">`;
   const html = fin.text.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/i, '').replace(/<head>/i, () => '<head>' + csp)
-    .replace(/<\/head>/i, () => `<style>${fin.font}${dark ? FIN_DARK : FIN_LIGHT}${FIN_CSS}</style></head>`)
+    .replace(/<\/head>/i, () => `<style>${fin.font}${t === 'light' ? FIN_LIGHT : FIN_DARK + (t === 'red' ? FIN_RED : '')}${FIN_CSS}</style></head>`)
     .replace(/<\/body>/i, () => `<script>${FIN_JS}<\/script></body>`);
   if (fin.url) URL.revokeObjectURL(fin.url);
   fin.url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
@@ -1042,13 +1041,14 @@ function finView() {
   return `<section class="finv glass" data-key="finv"><span class="ic">${svg('fin')}</span><h2>${T[0]}</h2><p>${T[1]}</p><button class="primary" data-act="${T[2]}">${T[3]}</button><p class="hint">Il file resta su questo computer: non viene caricato su internet.</p></section>`;
 }
 // Colori dell'agenda per la dashboard. Pervinca = dati, oro = numeri, titoli e ciò che è scelto.
-const FIN_DARK = `:root:root{color-scheme:dark;--k:.62;--bg2:#0a0d1a;--glass:rgba(165,180,255,.03);--glass-hi:rgba(168,184,255,.11);--chip:rgba(168,184,255,.12);--stroke:rgba(180,194,255,.15);--gloss:rgba(200,212,255,.05);--shadow:0 14px 30px -18px rgba(0,0,0,.9);
+const FIN_DARK = `:root:root{color-scheme:dark;--k:.62;--l1:100 124 240;--l2:84 100 205;--bg2:#0a0d1a;--glass:rgba(165,180,255,.03);--glass-hi:rgba(168,184,255,.11);--chip:rgba(168,184,255,.12);--stroke:rgba(180,194,255,.15);--gloss:rgba(200,212,255,.05);--shadow:0 14px 30px -18px rgba(0,0,0,.9);
 --ink:#f5f2ea;--mut:#b4b8cc;--line:rgba(190,204,255,.12);--solid:#a3b2f0;--onsolid:#0b0e20;--empty:#717899;--scrim:rgba(1,2,8,.72);--sheet:#05070f;--mid:#6473bd;--low:#363f6e;--edge:rgba(230,200,120,.42);--ring:#e6c878;--num:#f0d794;--tit:#e3d196}`;
-const FIN_LIGHT = `:root:root{color-scheme:light;--k:0;--bg2:#fffdf8;--glass:#fffefb;--glass-hi:#ffffff;--chip:#f2ecde;--stroke:#e2d9c4;--gloss:rgba(255,255,255,.5);--shadow:0 12px 28px -18px rgba(50,56,110,.42);
+const FIN_RED = `:root:root{--l1:226 58 70;--l2:190 44 62;--bg2:#180809;--glass:rgba(255,175,170,.03);--glass-hi:rgba(255,178,172,.11);--chip:rgba(255,178,172,.12);--stroke:rgba(255,188,182,.15);--gloss:rgba(255,208,202,.05);--mut:#ccb6b4;--line:rgba(255,198,192,.12);--solid:#e0555b;--onsolid:#1c0304;--empty:#997270;--scrim:rgba(8,1,2,.72);--sheet:#0f0506;--mid:#8f353d;--low:#5e282d}`;
+const FIN_LIGHT = `:root:root{color-scheme:light;--k:0;--l1:100 124 240;--l2:84 100 205;--bg2:#fffdf8;--glass:#fffefb;--glass-hi:#ffffff;--chip:#f2ecde;--stroke:#e2d9c4;--gloss:rgba(255,255,255,.5);--shadow:0 12px 28px -18px rgba(50,56,110,.42);
 --ink:#1c1a16;--mut:#665f50;--line:rgba(110,84,28,.15);--solid:#4356ad;--onsolid:#fff;--empty:#a3987f;--scrim:rgba(110,116,150,.38);--sheet:#fffdf8;--mid:#8494d6;--low:#c9d1f0;--edge:rgba(168,126,36,.5);--ring:#a87e24;--num:#73540f;--tit:#6a4f14}`;
 const FIN_CSS = `html,body{background:transparent!important}.glass,.ov,.sheet{backdrop-filter:none!important}
 .shell{max-width:none!important;max-height:none!important;padding:0 2px 4px!important}
-.glass{background:linear-gradient(var(--g,150deg),rgb(100 124 240/calc(var(--a,.13)*var(--k))),rgb(84 100 205/calc(var(--b,.05)*var(--k)))),var(--glass)}
+.glass{background:linear-gradient(var(--g,150deg),rgb(var(--l1)/calc(var(--a,.13)*var(--k))),rgb(var(--l2)/calc(var(--b,.05)*var(--k)))),var(--glass)}
 .w{border-color:var(--edge)}.w.largo{--a:.34;--b:.11;--g:125deg}.board .w:nth-child(n+5){--a:.16;--b:.05}.board .w:nth-child(n+7){--a:.10;--b:.04}
 .wh .wt,.shb h3{color:var(--tit)}.hd h1,.num,.cifre b,.shh h2,.wh .meta:not(:has(span)){font-family:"Barlow Condensed","Arial Narrow",Inter,sans-serif;font-weight:700;letter-spacing:0;color:var(--num)}
 .hd{min-height:46px!important}.hd h1{font-size:32px!important;min-width:150px}.wh .meta:not(:has(span)){font-size:17px}.num{font-size:clamp(27px,min(15cqw,38cqh),46px)}.num.eroe{font-size:clamp(36px,min(10cqw,40cqh),60px)}
@@ -1427,9 +1427,9 @@ function panelBody(p) {
   if (p === 'menu') {
     const pr = pushState === 'on' ? `<section class="card"><h2>Notifiche</h2><p class="sub">Attive:</p>${pushList}<div class="row"><button class="ghost" data-act="pushtest">Invia notifica di prova</button></div></section>` : pushCard();
     const th = getTheme();
-    const tema = `<section class="card"><h2>Tema</h2><div class="tseg" role="group" aria-label="Tema">${[['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([k, l]) =>
+    const tema = `<section class="card"><h2>Tema</h2><div class="tseg" role="group" aria-label="Tema">${THEMES.map(([k, l]) =>
       `<button data-act="theme" data-v="${k}" aria-pressed="${th === k}">${l}</button>`).join('')}</div>
-      <p class="hint">Automatico segue la modalità chiara o scura dell'iPhone.</p></section>`;
+      </section>`;
     return ['Impostazioni', `${tema}${pr}${isDesk() && PN.open && fin.name ? `<section class="card"><h2>Finanze</h2><p class="sub">File collegato: ${esc(fin.name)}. I movimenti restano solo su questo computer.</p><div class="row"><button class="ghost" data-act="finpick">Cambia file</button><button class="ghost" data-act="finforget">Scollega</button></div></section>` : ''}<div class="foot"><button class="ghost" data-act="export">Scarica backup</button><button class="ghost" data-act="logout">Esci</button></div><p class="hint center">Versione ${VERSION}</p>`];
   }
   return ['', ''];
@@ -1613,7 +1613,7 @@ function calGrid(off, hidden) {
 function viewMese() {
   const today = iso(new Date()), { mk, days } = monthInfo(), pct = pctOf(days);
   const cal = `<div class="calpager"><div class="trk" style="transform:translateX(-100%)">${[-1, 0, 1].map(o => calGrid(monthOff + o, o !== 0)).join('')}</div></div>
-    <p class="cleg small faint"><span>Più blu = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk rm"></i>reminder</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
+    <p class="cleg small faint"><span>${getTheme() === 'red' ? 'Più rosso' : 'Più blu'} = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk rm"></i>reminder</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
   // Scadenze.
   // Nel mese corrente anche le prossime scadenze in arrivo (es. all'inizio del mese dopo).
   const open = Object.entries(S.tasks).filter(([, t]) => t.dl && t.date && !t.done && (t.date.slice(0, 7) === mk || (monthOff === 0 && t.date >= today))).sort((a, b) => a[1].date.localeCompare(b[1].date));
