@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-26.1';
+const VERSION = '2026-12-26.2';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -784,7 +784,7 @@ function habitsPage() {
   const wk = [...Array(12)].map((_, i) => { const m = addD(monday(now), (i - 11) * 7), l = [...Array(7)].map((_, j) => addD(m, j)).filter(ok); return { k: iso(m), m, l, v: avg(l), x: i % 3 === 2 ? dm(m) : '' }; });
   const w = wk.find(x => x.k === habWeek) || wk[11], fd = w.l.filter(full).length;
   const weeks = `<div class="wread"><p aria-live="polite"><b>${w === wk[11] ? 'Questa settimana' : `Settimana del ${w.m.getDate()} ${MM[w.m.getMonth()]}`}</b><span>${w.v === null ? 'nessun giorno da contare' : k ? `${pc(w.v)}, fatto ${fd} ${gg(fd)} su ${w.l.length}` : `${pc(w.v)}, ${fd} ${gg(fd)} con tutto fatto`}</span></p></div>
-    <div class="wc" data-key="hw"><span class="goal" style="bottom:100%"><em>100%</em></span>${wk.map(x => `<button data-act="habweek" data-k="${x.k}" aria-pressed="${x === w}" aria-label="Settimana del ${x.m.getDate()} ${MM[x.m.getMonth()]}: ${x.v === null ? 'niente' : pc(x.v)}"><i class="${x.v ? 'met' : 'no'}" style="height:${Math.max(1.5, (x.v || 0) * 100).toFixed(1)}%"></i></button>`).join('')}</div>
+    <div class="wc" data-key="hw"><span class="goal" style="bottom:100%"><em>100%</em></span>${wk.map(x => `<button data-act="habweek" data-k="${x.k}" aria-pressed="${x === w}" aria-label="Settimana del ${x.m.getDate()} ${MM[x.m.getMonth()]}: ${x.v === null ? 'niente' : pc(x.v)}"><i class="${x.v ? '' : 'no'}" style="height:${Math.max(1.5, (x.v || 0) * 100).toFixed(1)}%"></i></button>`).join('')}</div>
     <div class="wx" aria-hidden="true">${wk.map(x => `<span>${x.x}</span>`).join('')}</div>`;
   // Confronto tra abitudini, giorni della settimana, legame con le altre
   const few = `<p class="sub">Servono 7 giorni: per ora ${back(84).length}.</p>`, enough = back(84).length >= 7, pct = v => v === null ? null : Math.round(v * 100), pt = v => v + '%';
@@ -832,8 +832,8 @@ function trainPage() {
   const kpis = [[`${n30}<small class="of">/${d30.length}</small>`, 'in 30 giorni'], [r30 === null ? '—' : r30 + '%', 'del piano'], [run, `${run === 1 ? 'settimana' : 'settimane'} di fila, record ${best}`]];
   const w = wk.find(x => x.k === trWeek) || wk[11], top = Math.max(1, ...wk.map(x => x.l.length));
   const weeks = `<div class="wread"><p aria-live="polite"><b>${w === wk[11] ? 'Questa settimana, finora' : `Settimana del ${w.m.getDate()} ${MM[w.m.getMonth()]}`}</b><span>${w.l.length ? `${w.n} ${al(w.n)} su ${w.l.length} previsti${w.ok && w.end ? ', piano rispettato' : ''}` : 'niente da contare'}</span></p></div>
-    <div class="wc" data-key="tw">${wk.map(x => `<button data-act="trweek" data-k="${x.k}" aria-pressed="${x === w}" aria-label="Settimana del ${x.m.getDate()} ${MM[x.m.getMonth()]}: ${x.n} su ${x.l.length}"><i class="${x.ok ? 'met' : ''}${x.n ? '' : ' no'}" style="height:${Math.max(1.5, x.n / top * 100).toFixed(1)}%"></i></button>`).join('')}</div>
-    <div class="wx" aria-hidden="true">${wk.map(x => `<span>${x.x}</span>`).join('')}</div><p class="wleg"><span><i></i>piano rispettato</span><span><i class="wm2"></i>non del tutto</span></p>`;
+    <div class="wc" data-key="tw">${wk.map(x => `<button data-act="trweek" data-k="${x.k}" aria-pressed="${x === w}" aria-label="Settimana del ${x.m.getDate()} ${MM[x.m.getMonth()]}: ${x.n} su ${x.l.length}"><i class="${x.n ? '' : 'no'}" style="height:${Math.max(1.5, x.n / top * 100).toFixed(1)}%"></i></button>`).join('')}</div>
+    <div class="wx" aria-hidden="true">${wk.map(x => `<span>${x.x}</span>`).join('')}</div>`;
   // Giorni e tipi
   const few = `<p class="sub">Servono 7 allenamenti previsti: per ora ${all.length}.</p>`, enough = all.length >= 7, pt = v => v + '%';
   const wd = [1, 2, 3, 4, 5, 6, 0].map(g => [g, all.filter(x => x.d.getDay() === g)]).filter(([, l]) => l.length).map(([g, l]) => ({ g, v: rate(l), l }));
@@ -877,7 +877,7 @@ function waterPage() {
   const read = `<div class="wread"><p aria-live="polite"><b>${sel.full}</b><span>${sel.v ? `${bicch(sel.v)}${sel.wk ? ' al giorno' : ''}, ${litri(sel.v)} litri` : 'niente segnato'}</span></p>
     ${day ? `<button class="wbt" data-act="water" data-v="-1" data-d="${sel.k}" aria-label="Togli un bicchiere a ${sel.full}"${sel.v ? '' : ' disabled'}>${svg('minus')}</button><button class="wbt" data-act="water" data-v="1" data-d="${sel.k}" aria-label="Aggiungi un bicchiere a ${sel.full}">${svg('plus')}</button>` : ''}</div>`;
   const chart = `<div class="tseg" role="group" aria-label="Periodo">${[['7', '7 giorni'], ['30', '30 giorni'], ['12', '12 sett.']].map(([k, l]) => `<button data-act="waterrange" data-v="${k}" aria-pressed="${k === waterRange}">${l}</button>`).join('')}</div>
-    ${read}<div class="wc" data-key="c${waterRange}"><span class="goal" style="bottom:${(G / top * 100).toFixed(1)}%"><em>obiettivo ${G}</em></span>${bars.map(b => `<button data-act="watersel" data-k="${b.k}" aria-pressed="${b === sel}" aria-label="${b.full}: ${b.v ? num(b.v) + ' bicchieri' : 'niente'}"><i class="${b.v >= G ? 'met' : ''}${b.v ? '' : ' no'}" style="height:${Math.max(1.5, b.v / top * 100).toFixed(1)}%"></i></button>`).join('')}</div>
+    ${read}<div class="wc" data-key="c${waterRange}"><span class="goal" style="bottom:${(G / top * 100).toFixed(1)}%"><em>obiettivo ${G}</em></span>${bars.map(b => `<button data-act="watersel" data-k="${b.k}" aria-pressed="${b === sel}" aria-label="${b.full}: ${b.v ? num(b.v) + ' bicchieri' : 'niente'}"><i class="${b.v ? '' : ' no'}" style="height:${Math.max(1.5, b.v / top * 100).toFixed(1)}%"></i></button>`).join('')}</div>
     <div class="wx" aria-hidden="true">${bars.map(b => `<span>${b.x}</span>`).join('')}</div>`;
   const last84 = past.filter(ds => ds >= iso(addD(now, -84)));
   const wd = [1, 2, 3, 4, 5, 6, 0].map(g => { const v = avg(last84.filter(ds => parse(ds).getDay() === g)); return [GS[g], v === null ? null : r1(v)]; });

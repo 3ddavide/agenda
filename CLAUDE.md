@@ -174,8 +174,9 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   riquadri di **vetro scuro** semitrasparenti con **bordo dorato sottile** (`--edge`): la luce blu parte dall'alto a sinistra e sfuma da un riquadro
   all'altro (`--a`/`--b` per riquadro, `--g` direzione, `--k` intensità generale, 0 nel tema chiaro). Nel chiaro i riquadri sono pieni e il principale
   azzurrino (`--lit`). **Pervinca** `--solid` = fatto e pulsanti principali, **oro** `--hi`/`--num`/`--tit` = numeri, titoli, linea "adesso".
-  Livello attivo, scheda attiva, **oggi nel calendario** e giorno scelto hanno solo il **contorno** d'oro (`--ring`), mai lo sfondo pieno.
-  `--warm` (bronzo) = barre sotto l'obiettivo, `--water` = acqua.
+  Tutto ciò che è **scelto o di oggi** (livello, scheda, filtro, giorno nel calendario) ha solo il **contorno** d'oro (`--ring`), mai lo sfondo pieno.
+  I segni nelle caselle del calendario (pallini, lineette, barre) e la loro legenda sono oro (`--mark`).
+  Barre dei grafici **tutte pervinca** (anche sotto l'obiettivo), tranne quella scelta o di oggi che è **oro pieno** (`--ring`): il solo bordo lì si vedeva poco. `--water` = acqua.
   Titoli e numeri in Barlow Condensed (`--cond`), testo in Inter. Tema scuro predefinito finché l'utente non sceglie; il chiaro usa
   la stessa famiglia di colori. Le variabili scure sono scritte due volte (`prefers-color-scheme: dark` e `[data-theme=dark]`).
   Niente `backdrop-filter`: sull'iPhone rendeva i movimenti pesanti. Bersagli tattili ≥ 44px; margini con `env(safe-area-inset-*)`.
