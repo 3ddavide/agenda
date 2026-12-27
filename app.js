@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-27.3';
+const VERSION = '2026-12-27.4';
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
 function cacheSave() { try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) {} }
@@ -1953,15 +1953,17 @@ function openSheet(s) {
 const sheetBack = () => sheet?.back ? { kind: 'page', p: sheet.back } : null;
 // Schermata intera: esce verso destra e la pagina sotto torna al suo posto.
 const PAGE_MS = 340;
+let leaving = false;
 function closePage(ms = PAGE_MS) {
   const pg = app.querySelector('.page'), sh = app.querySelector('.shell'), p = sheet.p;
-  const end = () => { sheet = null; render(true); app.querySelector(`.w[data-p="${p}"]`)?.focus({ preventScroll: true }); };
-  if (!pg || !ms || REDUCE.matches) return end();
+  const end = () => { leaving = false; render(true); if (!sheet && !app.contains(document.activeElement)) app.querySelector(`.w[data-p="${p}"]`)?.focus({ preventScroll: true }); };
+  if (!pg || !ms || REDUCE.matches) { sheet = null; return end(); }
   if (pg.dataset.out) return;
-  pg.dataset.out = '1';
+  pg.dataset.out = '1'; pg.inert = true; pg.style.pointerEvents = 'none'; leaving = true; sheet = null;
+  if (sh) { sh.inert = false; sh.classList.remove('under'); }
   pg.style.animation = 'none'; pg.style.transition = `transform ${ms}ms ${EASE}`; pg.style.transform = 'translateX(100%)';
   if (sh) { sh.style.transition = `transform ${ms}ms ${EASE}`; sh.style.transform = 'none'; }
-  setTimeout(() => { if (pg.isConnected) end(); }, ms);
+  setTimeout(() => { if (pg.isConnected && pg.dataset.out) end(); else { leaving = false; settle(); } }, ms);   // riaperta nel frattempo: resta aperta
 }
 // Chiude il pannello con l'animazione di discesa (subito se "Riduci movimento" è attivo).
 function closeSheet() {
@@ -2058,8 +2060,9 @@ function morph(from, to) {
     if (o.nodeName !== n.nodeName || (n.nodeType === 1 && (o.dataset.key || '') !== (n.dataset.key || ''))) { o.replaceWith(n); return; }
     if (n.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
     if (o.isEqualNode(n)) return;
-    for (const { name } of [...o.attributes]) if (!n.hasAttribute(name)) { o.removeAttribute(name); if (name === 'checked') o.checked = false; }
-    for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) {
+    const still = !held(o);   // ciò che si sta muovendo tiene la sua posizione
+    for (const { name } of [...o.attributes]) if (!n.hasAttribute(name) && (still || name !== 'style')) { o.removeAttribute(name); if (name === 'checked') o.checked = false; }
+    for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value && (still || name !== 'style')) {
       o.setAttribute(name, value);
       if (name === 'value' && 'value' in o) o.value = value;
       if (name === 'checked') o.checked = true;
@@ -2070,13 +2073,20 @@ function morph(from, to) {
   for (const o of a.slice(b.length)) o.remove();
 }
 function paint(html) { const t = document.createElement('template'); t.innerHTML = html; morph(app, t.content); }
+// Dati arrivati durante un gesto o un'animazione: si disegnano appena il movimento è finito.
+let waiting = false, shown = '';
+const inMotion = () => !!(sliding || leaving || sw?.on || pgd?.on || drag);
+const held = o => o.classList.contains('trk') ? o === sliding?.trk || (!!sw?.on && o === sw.trk) : o.classList.contains('ind') && (!!sliding?.lvl || (!!sw?.on && !sw.cal));
+function settle() { if (waiting && !inMotion()) render(); }
 function render(force) {
+  if (!force && inMotion()) { waiting = true; return; }
+  waiting = false;
   const a = document.activeElement;
   if (!force && a && app.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) { pending = true; return; }
   pending = false;
   document.body.classList.toggle('out', !user);
   if (!user) { paint(viewLogin()); return; }
-  const v = cur();
+  const v = shown = cur();
   paint((isDesk() ? deskView() : `<div class="shell" data-key="tel">${shellHead(v)}${pagerView(v)}</div>`) + sheetView());
   const sh = app.querySelector('.shell'), under = sheet?.kind === 'page' || !!sheet?.back;   // sotto una schermata intera la pagina non si tocca
   if (sh) { sh.inert = under; sh.classList.toggle('under', under); }
@@ -2084,6 +2094,8 @@ function render(force) {
 
 // ---------- Eventi ----------
 app.addEventListener('focusout', () => setTimeout(() => { if (pending && !app.contains(document.activeElement)) render(); }, 0));
+// Un nuovo dito appoggiato è sempre un gesto nuovo: solo il "clic" lasciato da un trascinamento va ignorato.
+app.addEventListener('pointerdown', () => { swJust = 0; }, true);
 app.addEventListener('click', async e => {
   if (Date.now() - swJust < 400) { e.preventDefault(); return; }   // fine di un trascinamento: non è un tocco
   const sa = e.target.closest('.seg a');
@@ -2214,6 +2226,7 @@ function endDrag() {
   const { sh, dy, t } = drag; drag = null;
   if (dy > 110 || (dy > 30 && dy / Math.max(1, Date.now() - t) > 0.6)) closeSheet();
   else { sh.style.transition = 'transform .2s ease-out'; sh.style.transform = ''; }
+  setTimeout(settle, 230);
 }
 app.addEventListener('pointerup', endDrag);
 app.addEventListener('pointercancel', endDrag);
@@ -2223,7 +2236,7 @@ app.addEventListener('pointercancel', endDrag);
 // La striscia segue il dito; al rilascio va avanti se il gesto è lungo (1/4 di larghezza) o veloce, altrimenti torna.
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)');
 const SLIDE_MS = 320, EASE = 'cubic-bezier(.22,.8,.3,1)';
-let sw = null, swJust = 0, quietHash = false;
+let sw = null, swJust = 0;
 // Durata dell'animazione finale: segue la spinta del dito (un lancio veloce finisce prima).
 // La curva parte circa 3,6 volte più veloce della sua media, da cui il fattore.
 function slideMs(px, v) {
@@ -2231,10 +2244,27 @@ function slideMs(px, v) {
   if (!v || Math.abs(v) < 0.2) return SLIDE_MS;
   return Math.round(Math.max(180, Math.min(420, 3.6 * Math.abs(px) / Math.abs(v))));
 }
-function slideTo(trk, pct, done, ms = REDUCE.matches ? 0 : SLIDE_MS) {
+// Movimento in corso: { trk, lvl, dir, end }. Si può riprendere al volo col dito (take) senza salti.
+let sliding = null;
+const trkPx = t => new DOMMatrix(getComputedStyle(t).transform).m41;
+// Ferma la striscia dov'è, conclude ciò che restava da fare e restituisce la posizione in px.
+function take(trk) {
+  let px = trkPx(trk);
+  if (sliding) {
+    const { trk: t, dir, end } = sliding; end();
+    if (t === trk) px += (dir || 0) * trk.parentElement.clientWidth;   // il calendario si è ricentrato sul mese nuovo
+  }
+  trk.style.transition = 'none'; trk.style.transform = `translateX(${px}px)`;
+  return px;
+}
+function slideTo(trk, pct, done, ms, more) {
+  if (sliding) { take(trk); trk.offsetWidth; }
   trk.style.transition = ms ? `transform ${ms}ms ${EASE}` : 'none';
   trk.style.transform = `translateX(${pct}%)`;
-  setTimeout(done, ms);
+  let t = 0;
+  const end = () => { if (sliding?.end !== end) return; clearTimeout(t); sliding = null; done(); settle(); };
+  sliding = { trk, end, ...more };
+  if (ms) t = setTimeout(end, ms); else end();
 }
 function segTo(pos, ms) {
   const ind = document.querySelector('.seg .ind'); if (!ind) return;
@@ -2251,7 +2281,7 @@ function swapHead() {
   return true;
 }
 function lightLevel() {
-  const v = cur(), pg = document.querySelector('.pager');
+  const v = shown = cur(), pg = document.querySelector('.pager');
   if (!pg || !swapHead()) return render(true);
   for (const b of pg.querySelectorAll('.board')) {
     const on = b.classList.contains(v);
@@ -2259,29 +2289,36 @@ function lightLevel() {
     if (on) b.removeAttribute('aria-hidden'); else b.setAttribute('aria-hidden', 'true');
   }
 }
+// Il livello nuovo è attivo già all'inizio dell'animazione: si può toccare senza aspettare che finisca.
 function goLevel(to, ms) {
   to = Math.max(0, Math.min(LEVELS.length - 1, to));
   const pg = document.querySelector('.pager'), trk = pg && pg.querySelector(':scope > .trk'), same = LEVELS[to] === cur();
   if (!trk) { if (!same) location.replace('#' + LEVELS[to]); return; }
   if (ms === undefined) ms = REDUCE.matches ? 0 : SLIDE_MS;
+  const pos = -take(trk) / (pg.clientWidth || 1);
+  if (!same) {
+    location.replace('#' + LEVELS[to]);
+    if (sheet) { sheet = null; render(true); trk.style.transition = 'none'; trk.style.transform = `translateX(${-pos * 100}%)`; } else lightLevel();
+    segTo(pos, 0);
+  }
+  trk.offsetWidth;
   pg.classList.add('moving');
   segTo(to, ms);
-  slideTo(trk, -to * 100, () => {
-    pg.classList.remove('moving');
-    if (!same) { quietHash = !sheet; location.replace('#' + LEVELS[to]); }
-  }, ms);
+  slideTo(trk, -to * 100, () => pg.classList.remove('moving'), ms, { lvl: true });
 }
 function goMonth(dir, ms) {
   const trk = document.querySelector('.calpager > .trk');
   const done = () => {
-    if (dir) { monthOff += dir; selDay = null; }
+    if (dir) { monthOff += dir; if (!sheet) selDay = null; }
     const b = !isDesk() && !sheet && document.querySelector('.pager .board.mese');
-    if (b && dir) { b.innerHTML = viewMese(); swapHead(); }
+    if (b && dir) { const t = document.createElement('template'); t.innerHTML = viewMese(); morph(b, t.content); swapHead(); }
     else if (dir || !b) render(true);
   };
   if (!trk) return done();
   if (ms === undefined) ms = REDUCE.matches ? 0 : SLIDE_MS;
-  slideTo(trk, -100 - dir * 100, done, ms);
+  if (sliding) { take(trk); trk.offsetWidth; }
+  [...trk.children].forEach((c, i) => { c.inert = i !== 1 + dir; });
+  slideTo(trk, -100 - dir * 100, done, ms, { dir });
 }
 app.addEventListener('pointerdown', e => {
   if (sheet || sw || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -2295,40 +2332,36 @@ app.addEventListener('pointermove', e => {
   if (!sw.on) {
     if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { sw = null; return; }   // gesto verticale: è uno scorrimento normale
     if (Math.abs(dx) < 10) return;
-    sw.on = true; sw.x = e.clientX; sw.w = sw.box.clientWidth || 1;
-    sw.base = sw.cal ? -100 : -LEVELS.indexOf(cur()) * 100;
-    sw.trk.style.transition = 'none';
-    if (!sw.cal) sw.box.classList.add('moving');   // niente sfocatura mentre si muove
+    sw.x = e.clientX; sw.w = sw.box.clientWidth || 1;
+    sw.base = sw.pos = take(sw.trk); sw.on = true;   // si riparte da dove si trova adesso, anche a metà animazione
+    if (!sw.cal) { sw.box.classList.add('moving'); segTo(-sw.base / sw.w, 0); }
     try { sw.box.setPointerCapture(e.pointerId); } catch (x) {}
     return;
   }
-  let d = e.clientX - sw.x;
-  if (!sw.cal) {   // ai bordi (prima di Giorno, dopo Mese) la striscia fa resistenza
-    const i = LEVELS.indexOf(cur());
-    if ((i === 0 && d > 0) || (i === LEVELS.length - 1 && d < 0)) d *= 0.3;
-    segTo(i - d / sw.w, 0);
-  }
-  sw.dx = d;
+  sw.dx = e.clientX - sw.x;
+  let pos = sw.base + sw.dx;
+  const min = -(sw.trk.children.length - 1) * sw.w;
+  if (sw.cal) pos = Math.max(min, Math.min(0, pos));
+  else { if (pos > 0) pos *= 0.3; else if (pos < min) pos = min + (pos - min) * 0.3; segTo(-pos / sw.w, 0); }   // ai bordi fa resistenza
+  sw.pos = pos;
   sw.pts.push([e.timeStamp, e.clientX]); if (sw.pts.length > 5) sw.pts.shift();
-  sw.trk.style.transform = `translateX(calc(${sw.base}% + ${d}px))`;
+  sw.trk.style.transform = `translateX(${pos}px)`;
 });
 function swEnd(e, cancel) {
   if (!sw || e.pointerId !== sw.id) return;
   const s = sw; sw = null;
-  if (!s.on) return;
+  if (!s.on) return settle();
   swJust = Date.now();
-  const p = s.pts, v = p.length > 1 ? (p[p.length - 1][1] - p[0][1]) / Math.max(1, p[p.length - 1][0] - p[0][0]) : 0;   // px/ms
+  const p = s.pts, last = p[p.length - 1];
+  // Spinta in px/ms; se il dito si era fermato prima di alzarsi non c'è spinta.
+  const v = p.length > 1 && e.timeStamp - last[0] < 80 ? (last[1] - p[0][1]) / Math.max(1, last[0] - p[0][0]) : 0;
+  const i = s.cal ? 1 : LEVELS.indexOf(cur()), off = -s.pos / s.w - i, back = -s.dx / s.w;   // pagine: distanza da quella attuale, strada fatta col dito
   let dir = 0;
-  if (!cancel) {
-    if (s.dx < -s.w / 4 || (s.dx < -30 && v < -0.35)) dir = 1;
-    else if (s.dx > s.w / 4 || (s.dx > 30 && v > 0.35)) dir = -1;
-  }
-  // Distanza che resta da percorrere (in px) per calcolare la durata in base alla spinta.
-  if (s.cal) goMonth(dir, slideMs(-dir * s.w - s.dx, dir ? v : 0));
-  else {
-    const i = LEVELS.indexOf(cur()), to = Math.max(0, Math.min(LEVELS.length - 1, i + dir));
-    goLevel(to, slideMs((i - to) * s.w - s.dx, to !== i ? v : 0));
-  }
+  if (cancel) dir = 0;
+  else if (Math.abs(v) > 0.35 && Math.abs(s.dx) > 30) dir = v < 0 ? (back > 0 ? 1 : 0) : (back < 0 ? -1 : 0);
+  else if (Math.abs(off) > 0.25) dir = Math.sign(off);
+  const n = s.cal ? 3 : LEVELS.length, to = Math.max(0, Math.min(n - 1, i + dir)), ms = slideMs(to * s.w + s.pos, to !== i ? v : 0);
+  if (s.cal) goMonth(to - 1, ms); else goLevel(to, ms);
 }
 app.addEventListener('pointerup', e => swEnd(e, false));
 app.addEventListener('pointercancel', e => swEnd(e, true));
@@ -2362,6 +2395,7 @@ function pgEnd(e, cancel) {
   const v = pts.length > 1 ? (pts[pts.length - 1][1] - pts[0][1]) / Math.max(1, pts[pts.length - 1][0] - pts[0][0]) : 0;
   if (!cancel && (d > w / 3 || (d > 30 && v > 0.35))) return closePage(slideMs(w - d, v));
   for (const el of [pg, sh]) if (el) { el.style.transition = `transform 260ms ${EASE}`; el.style.transform = ''; }
+  setTimeout(settle, 270);
 }
 app.addEventListener('pointerup', e => pgEnd(e, false));
 app.addEventListener('pointercancel', e => pgEnd(e, true));
@@ -2441,7 +2475,7 @@ app.addEventListener('submit', async e => {
 });
 tundo.addEventListener('click', () => { if (lastDel) { if (lastDel[0] === 'many') putMany(lastDel[1]); else put(lastDel[0], lastDel[1], lastDel[2]); lastDel = null; toast.classList.remove('show'); } });
 window.addEventListener('hashchange', () => {   // cambiare livello chiude il pannello
-  if (quietHash) { quietHash = false; lightLevel(); return; }   // la striscia è già al posto giusto
+  if (cur() === shown) return;   // livello già disegnato da goLevel
   sheet = null; render(true);
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });

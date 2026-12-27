@@ -46,6 +46,10 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   dalle frecce ‹ ›). Gesto verticale = scorrimento normale. Con "Riduci movimento" niente animazioni.
   Fluidità su iPhone: la durata finale segue la spinta (`slideMs`); a fine gesto
   NON si ridisegna tutto (`lightLevel`/`swapHead` per il livello, solo la pagina Mese per il mese).
+  Regole dei movimenti (tappa 2 del piano, 27/12/2026): un gesto o un tocco può interrompere un'animazione e riparte **da dove si trova** (`take`, `sliding`), mai dall'inizio;
+  il livello nuovo è attivo dall'inizio dell'animazione; i dati che arrivano durante un movimento si disegnano alla fine (`inMotion`, `waiting`, `settle`) e `morph` non tocca
+  ciò che si muove (`held`); `swJust` ignora solo il clic lasciato da un trascinamento, un nuovo dito lo azzera. `touch-action:pan-y` su tutto dentro `.pager` e `.page`,
+  altrimenti i riquadri che scorrono da soli interrompono il gesto. Prove: `_prova/build-movimenti.py` → `movimenti.html`.
 - **Griglia a 2 colonne** (`.board.<livello>` con `grid-template-areas` in `index.html`):
   piccolo 1×1, largo 2×1, alto 1×2, grande 2×2 (solo il Calendario).
 - **Aggiornamento della pagina** (`paint`/`morph`): `render` cambia solo i nodi diversi, non ricrea tutto; così anello, acqua e

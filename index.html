@@ -90,6 +90,8 @@ ul{list-style:none;margin:0;padding:0}
 /* Telefono: i tre livelli affiancati in una striscia che scorre col dito. Taglia solo ai lati,
    e si allarga nel margine della pagina così le ombre dei widget non vengono tagliate. */
 .pager{flex:1;min-height:0;display:flex;margin:0 calc(-1 * (env(safe-area-inset-right) + 16px)) 0 calc(-1 * (env(safe-area-inset-left) + 16px));overflow:hidden;touch-action:pan-y}
+/* I riquadri che scorrono da soli lasciano comunque i gesti orizzontali all'app: altrimenti l'iPhone se li prende e il gesto si interrompe. */
+.pager *,.page,.page *{touch-action:pan-y!important}
 @supports (overflow:clip){.pager{overflow-x:clip;overflow-y:visible}}
 .trk{display:flex;width:100%;will-change:transform}
 .moving .w:active{transform:none}
@@ -592,8 +594,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-27.3"></script>
+<script src="config.js?v=2026-12-27.4"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-27.3"></script>
+<script src="app.js?v=2026-12-27.4"></script>
 </body>
 </html>
