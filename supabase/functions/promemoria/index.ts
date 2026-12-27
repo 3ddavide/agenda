@@ -284,15 +284,14 @@ function msgSera(C, S, today) {
   righe.push(cose.length ? elenco(cose.map(nome), 5) : 'Nessun impegno: giornata libera');
   if (scad.length) righe.push('Scade: ' + elenco(scad.map(x => x.n + (x.t ? ' alle ' + x.t : '')), 3));
   if (rem.length) righe.push('Da ricordare: ' + elenco(rem.map(x => x.n), 3));
-  const top = S.days[tomorrow]?.top, h = S.days[today]?.h || {}, HAB = C.habits || [];
-  const pronte = Array.isArray(top) && top.some(s => typeof s === 'string' && s.trim());
+  const h = S.days[today]?.h || {}, HAB = C.habits || [];
   const manca = HAB.filter(x => !h[x.k]).length;
   // Come lateTasks in app.js: di un impegno che si ripete conta solo l'ultima volta mancata.
   const serie = (id: string) => (id.match(/^(?:rem-)?(rip-[a-z0-9]+)-\d{8}$/) || [])[1] || '', ult: Record<string, string> = {};
   const passate = Object.entries(S.tasks).filter(([, t]) => t.date && (t.endDate || t.date) < today);
   for (const [id, t] of passate) { const g = serie(id); if (g && !(ult[g] > t.date)) ult[g] = t.date; }
   const sospese = passate.filter(([id, t]) => !t.done && (!serie(id) || t.date === ult[serie(id)])).length;
-  const stasera = [...(pronte ? [] : ['scrivi le priorità']), ...(manca ? [quanti(manca, 'abitudine non segnata', 'abitudini non segnate')] : []), ...(sospese ? [`${sospese} in sospeso`] : [])];
+  const stasera = [...(manca ? [quanti(manca, 'abitudine non segnata', 'abitudini non segnate')] : []), ...(sospese ? [`${sospese} in sospeso`] : [])];
   if (stasera.length) righe.push('Stasera: ' + stasera.join(', '));
   if (oggi.getDay() === 0 && HAB.length) {
     const sett = [...Array(7)].map((_, i) => P.addD(oggi, i - 6));

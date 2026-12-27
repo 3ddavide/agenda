@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-27.4';
+const VERSION = '2026-12-27.5';
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
 function cacheSave() { try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) {} }
@@ -664,7 +664,7 @@ function quickFill(f) {
   const set = (n, v) => { const el = f.elements[n]; if (el && !el.dataset.man) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } };
   set('date', r?.date || f.elements.date.defaultValue); set('time', r?.time || f.elements.time.defaultValue); set('end', r?.end || ''); set('enddate', r?.endDate || '');
   set('rip', r?.rep); set('ripn', r?.rep?.n || 1); set('ripu', r?.rep?.u || 's'); f.ripq = r?.rep?.days || null; f.ripFine = r?.until || '';
-  set('rem', r?.rem); set('dl', r?.dl); set('area', r?.area || 'uni');
+  set('rem', r?.rem); set('dl', r?.dl); set('area', r?.area || 'pers');
   if (!r) { out.innerHTML = '<span>Prova: “dentista martedì alle 16”</span>'; return; }
   const v = n => f.elements[n].value, d = v('date') ? parse(v('date')) : null, e = v('enddate') ? parse(v('enddate')) : null, rem = f.elements.rem.checked;
   const bits = [d && (e ? `dal ${d.getDate()} ${MM[d.getMonth()]} al ${e.getDate()} ${MM[e.getMonth()]}` : longDate(d)), !rem && v('time') && (v('end') ? `${v('time')}–${v('end')}` : 'alle ' + v('time')), rem ? 'reminder' : AREE[v('area')], !rem && f.elements.dl.checked && 'scadenza', f.elements.rip.checked && +f.elements.ripn.value > 0 && (f.ripq?.length && !f.dataset.wman && f.elements.ripu.value === 's' && f.elements.ripn.value === '1' ? 'ogni ' + f.ripq.map(g => GG[g].toLowerCase()).join(' e ') : ripText(+f.elements.ripn.value, f.elements.ripu.value))].filter(Boolean);
@@ -718,7 +718,7 @@ function addForm(ds, tm = '') {
   return `<form class="card" data-form="task"><h2>Aggiungi attività</h2>
   <input name="title" placeholder="Scrivi: dentista martedì alle 16" required autocomplete="off" aria-label="Attività (puoi scrivere anche giorno e ora)">
   <p class="qk" aria-live="polite"><span>Giorno e ora si compilano da soli mentre scrivi.</span></p>
-  <div class="row"><input type="date" name="date" value="${ds}" aria-label="Giorno"><select class="norem" name="area" aria-label="Area">${areaOpts('uni')}</select></div>
+  <div class="row"><input type="date" name="date" value="${ds}" aria-label="Giorno"><select class="norem" name="area" aria-label="Area">${areaOpts('pers')}</select></div>
   ${remBox(false)}
   <div class="row norem"><label class="tl">Fino al<input type="date" name="enddate" min="${ds}" aria-label="Fino al (facoltativo, per impegni di più giorni)"></label></div>
   <div class="row norem"><label class="tl">Dalle<input type="time" name="time" value="${tm}" aria-label="Ora di inizio (facoltativa)"></label><label class="tl">alle<input type="time" name="end" aria-label="Ora di fine (facoltativa)"></label></div>
@@ -944,14 +944,15 @@ function finUpAdd(list) {
   if (up.st !== 'scelta') return;
   up.err = '';
   for (const f of list) {
-    if (!/\.csv$/i.test(f.name)) up.err = `“${f.name}” non è un CSV: scarica l'estratto in formato CSV.`;
+    if (/\.xls$/i.test(f.name)) up.err = `“${f.name}” è un Excel vecchio: aprilo, salvalo come .xlsx e riprova.`;
+    else if (!/\.(csv|xlsx)$/i.test(f.name)) up.err = `“${f.name}” non va bene: serve l'estratto in Excel (.xlsx) o CSV.`;
     else if (f.size > 2e7) up.err = `“${f.name}” è troppo grande per essere un estratto.`;
     else up.files = [...up.files.filter(x => x.name !== f.name), f];
   }
   render(true);
 }
 function finUpPick() {
-  const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv', multiple: true });
+  const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv,.xlsx,.xls', multiple: true });
   i.onchange = () => finUpAdd(i.files);
   i.click();
 }
@@ -1365,10 +1366,11 @@ app.addEventListener('pointerup', e => hoursDrop(e, false));
 app.addEventListener('pointercancel', e => hoursDrop(e, true));
 
 // ---------- Livello Giorno ----------
+let habOff = 0;   // riquadro Abitudini: 0 = oggi, -1 = ieri (per rimediare a una sera dimenticata)
 function viewGiorno() {
-  const d = new Date(), ds = iso(d), day = S.days[ds] || {}, h = day.h || {}, n = countDay(ds);
+  const d = new Date(), ds = iso(d), day = S.days[ds] || {}, hs = iso(addD(d, habOff)), h = S.days[hs]?.h || {}, n = countDay(hs);
   // Abitudini (largo): cerchi spuntabili direttamente, 5 per riga; con più abitudini il riquadro scorre in verticale.
-  const habs = `<div class="habrow${HAB.length > 5 ? ' many' : ''}">${HAB.map(([k, l]) => `<button class="hc${h[k] ? ' on' : ''}${popKey === ds + k ? ' pop' : ''}" data-act="hab" data-d="${ds}" data-k="${esc(k)}" aria-pressed="${!!h[k]}" aria-label="${esc(l)}">
+  const habs = `<div class="habrow${HAB.length > 5 ? ' many' : ''}">${HAB.map(([k, l]) => `<button class="hc${h[k] ? ' on' : ''}${popKey === hs + k ? ' pop' : ''}" data-act="hab" data-d="${hs}" data-k="${esc(k)}" aria-pressed="${!!h[k]}" aria-label="${esc(l)}${habOff ? ', ieri' : ''}">
     <span class="ring">${svg('check')}</span><span>${esc(shortHab(k, l))}</span></button>`).join('')}</div>`;
   // Agenda (alto): impegni in ordine di orario, linea "adesso", passati barrati.
   const nowMin = d.getHours() * 60 + d.getMinutes(), it = dayPlan(d), rows = [];
@@ -1388,24 +1390,24 @@ function viewGiorno() {
   const top = day.top || ['', '', ''], topd = day.topd || [false, false, false];
   const pr = top.some(s => s && s.trim()) ? `<ul class="pl">${[0, 1, 2].filter(i => top[i] && top[i].trim()).map(i => `<li class="${topd[i] ? 'done' : ''}">
     <button class="cbx${topd[i] ? ' on' : ''}" data-act="topd" data-i="${i}" aria-pressed="${!!topd[i]}" aria-label="Fatta: ${esc(top[i])}"></button><span class="x">${esc(top[i])}</span></li>`).join('')}</ul>`
-    : '<p class="small mutd" style="margin:0">Scrivi le 3 cose più importanti di oggi.</p>';
+    : '<p class="small mutd" style="margin:0">Nessuna priorità.</p>';
   // In sospeso (piccolo): prime 2 attività arretrate.
   const late = lateTasks(ds).sort((a, b) => lastDay(b[1]).localeCompare(lastDay(a[1])));
   const so = late.length ? `<ul class="sl">${late.slice(0, 2).map(([, t]) => `<li><b>${esc(t.title)}</b><small>${since(lastDay(t), ds)}</small></li>`).join('')}</ul>`
-    : '<p class="small mutd" style="margin:0">Niente in sospeso.</p>';
+    : `<p class="small mutd" style="margin:0">${undated().length ? quante(undated().length, 'attività senza data', 'attività senza data') : 'Niente in sospeso.'}</p>`;
   // Acqua (piccolo): bicchiere che si riempie, + e − direttamente dal widget.
   const w = waterOf(ds);
   const ac = `<div class="wtr">${glassEl(w)}<button class="wbt" data-act="water" data-v="-1" aria-label="Togli un bicchiere"${w ? '' : ' disabled'}>${svg('minus')}</button><button class="wbt plus" data-act="water" data-v="1" aria-label="Aggiungi un bicchiere d'acqua">${svg('plus')}</button></div>`;
-  // Prepara domani (piccolo): in evidenza dalle 19:00.
-  const t = addD(d, 1), tr = trainOf(t), topT = S.days[iso(t)]?.top || [], nT = topT.filter(s => s && s.trim()).length;
-  const hot = d.getHours() >= 19 && nT < 3;
-  const pdText = `<b>${!tr ? 'Riposo' : tr.skip ? 'Allenamento saltato' : esc(tr.n.replace(/\s*\(.*\)$/, '')) + ' alle ' + esc(tr.t)}</b><small>${nT === 3 ? 'Priorità pronte' : nT ? `Priorità: ${nT} di 3` : 'Scegli le 3 priorità'}</small>`;
-  return widget('a-hab', 'habits', 'habit', 'Abitudini', `<span class="meta">${n} di ${HAB.length}</span>`, habs)
+  // Domani (piccolo): i primi impegni del giorno dopo, in evidenza dalle 19:00.
+  const tp = dayPlan(addD(d, 1)).filter(x => !x.skip && !x.done && !(x.uni && x.rs == null));
+  const td = tp.length ? `<ul class="agl">${tp.slice(0, 3).map(x => `<li><span class="t">${x.rem ? svg('star', 'i star') : esc(x.t || '—')}</span><span class="n">${esc(x.uni ? 'Università' : x.n)}</span></li>`).join('')}</ul>${tp.length > 3 ? `<p class="small faint more">+${tp.length - 3}</p>` : ''}`
+    : '<p class="small mutd" style="margin:0">Giornata libera.</p>';
+  return widget('a-hab', 'habits', 'habit', habOff ? 'Abitudini di ieri' : 'Abitudini', `<button class="kn txt hy" data-act="haboff">${habOff ? 'oggi' : 'ieri'}</button><span class="meta">${n} di ${HAB.length}</span>`, habs)
     + widget('a-ag', 'agenda', 'clock', 'Agenda', '', ag)
     + widget('a-ac', 'water', 'drop', 'Acqua', `<span class="meta num">${w}<small>/${WATER.goal}</small></span>`, ac)
     + widget('a-pr', 'prio', 'list', 'Priorità', '', pr)
     + widget('a-so', 'late', 'hourglass', 'In sospeso', badge(late.length), so)
-    + widget('a-pd' + (hot ? ' hot' : ''), 'tomorrow', 'moon', 'Domani', '', `<ul class="sl"><li>${pdText}</li></ul>`);
+    + widget('a-pd' + (d.getHours() >= 19 && tp.length ? ' hot' : ''), 'tomorrow', 'moon', 'Domani', '', td);
 }
 
 // ---------- Schermate intere ----------
@@ -1524,12 +1526,10 @@ function trainPage() {
 // Un mese alla volta confrontato con quello prima. Medie dal primo giorno con una spunta, senza oggi che non è finito.
 let stOff = 0;   // 0 = mese attuale, -1 = quello prima…
 const avgOf = l => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null;
-const prioOf = ds => { const t = S.days[ds]?.top || [], k = S.days[ds]?.topd || [], w = [0, 1, 2].filter(i => t[i] && t[i].trim()); return { of: w.length, n: w.filter(i => k[i]).length }; };
-const prioRate = l => { const p = l.map(prioOf), of = p.reduce((a, x) => a + x.of, 0); return of ? p.reduce((a, x) => a + x.n, 0) / of : null; };
 function monthStats(off) {
   const { first, days } = monthInfo(off), start = firstDay(), today = iso(new Date()), l = days.map(iso).filter(ds => ds >= start && ds < today);
   const tr = trainingsOf(days).filter(x => x.ds >= start && x.ds < today);
-  return { first, l, hab: avgOf(l.map(pctDay)), one: HAB.map(([k]) => avgOf(l.map(ds => dayVal(ds, k)))), tr: tr.length ? tr.filter(x => x.done).length / tr.length : null, wat: avgOf(l.map(waterOf).filter(x => x)), pri: prioRate(l) };
+  return { first, l, hab: avgOf(l.map(pctDay)), one: HAB.map(([k]) => avgOf(l.map(ds => dayVal(ds, k)))), tr: tr.length ? tr.filter(x => x.done).length / tr.length : null, wat: avgOf(l.map(waterOf).filter(x => x)), full: l.filter(ds => pctDay(ds) === 1).length };
 }
 // Ore in agenda per area (impegni fissi compresi); gli orari sovrapposti contano una volta sola.
 function areaHours(d) {
@@ -1544,11 +1544,11 @@ function statsPage() {
   const sm = t => t ? `<small class="of"> ${t}</small>` : '', dh = dp(a.hab, b.hab);
   const hero = `<section class="pcard lit"><div class="fnav"><button class="wbt" data-act="stm" data-v="${stOff - 1}" aria-label="Mese precedente"${iso(a.first) > start ? '' : ' disabled'}>${svg('left')}</button><p><b>${cap(mn(a))} ${y}</b><span>${stOff ? 'mese intero' : a.l.length ? 'fino a ieri' : 'appena iniziato'}</span></p><button class="wbt" data-act="stm" data-v="${stOff + 1}" aria-label="Mese successivo"${stOff < 0 ? '' : ' disabled'}>${svg('right')}</button></div>
     <p class="fpat"><span>Abitudini completate</span><b>${a.hab === null ? '—' : Math.round(a.hab * 100) + '<small>%</small>'}</b><em>${!dh ? `Nessun dato di ${mn(b)} da confrontare` : dh === '=' ? `Come ${am(b)}` : `${dh} punti rispetto ${am(b)}`}</em></p></section>`;
-  const kpis = [[pc(a.tr) + sm(dp(a.tr, b.tr)), 'allenamenti'], [(a.wat === null ? '—' : d1(a.wat)) + sm(dw), 'bicchieri/giorno'], [pc(a.pri) + sm(dp(a.pri, b.pri)), 'priorità fatte']];
+  const kpis = [[pc(a.tr) + sm(dp(a.tr, b.tr)), 'allenamenti'], [(a.wat === null ? '—' : d1(a.wat)) + sm(dw), 'bicchieri/giorno'], [a.l.length ? a.full + `<small class="of">/${a.l.length}</small>` : '—', 'giorni completi']];
   // Mesi: due barre per voce, questo mese sopra e quello prima sotto
   const row = (n, x, z, tx, dt) => `<li><span>${esc(n)}</span><div><i style="transform:scaleX(${Math.min(1, x || 0).toFixed(3)})"></i><i class="pv" style="transform:scaleX(${Math.min(1, z || 0).toFixed(3)})"></i></div><b>${x === null ? '—' : tx}</b><em>${dt}</em></li>`;
   const wg = v => v === null ? null : v / WATER.goal;
-  const mesi = `<p class="cleg2"><span><i></i>${mn(a)}</span><span><i class="pv"></i>${mn(b)}</span></p><ul class="cmp">${HAB.map(([k, l], i) => k === 'allen' ? '' : row(shortHab(k, l), a.one[i], b.one[i], pc(a.one[i]), dp(a.one[i], b.one[i]))).join('')}${row('Allenamenti', a.tr, b.tr, pc(a.tr), dp(a.tr, b.tr))}${row('Acqua', wg(a.wat), wg(b.wat), pc(wg(a.wat)), dp(wg(a.wat), wg(b.wat)))}${row('Priorità', a.pri, b.pri, pc(a.pri), dp(a.pri, b.pri))}</ul>`;
+  const mesi = `<p class="cleg2"><span><i></i>${mn(a)}</span><span><i class="pv"></i>${mn(b)}</span></p><ul class="cmp">${HAB.map(([k, l], i) => k === 'allen' ? '' : row(shortHab(k, l), a.one[i], b.one[i], pc(a.one[i]), dp(a.one[i], b.one[i]))).join('')}${row('Allenamenti', a.tr, b.tr, pc(a.tr), dp(a.tr, b.tr))}${row('Acqua', wg(a.wat), wg(b.wat), pc(wg(a.wat)), dp(wg(a.wat), wg(b.wat)))}</ul>`;
   // Anno: una riga per mese, un quadratino per giorno; toccando la riga si apre quel mese
   const yd = Object.keys(S.days).filter(ds => ds.slice(0, 4) === String(y) && ds >= start && ds < today && countDay(ds) > 0), full = yd.filter(ds => pctDay(ds) === 1).length, cm = now.getFullYear() * 12 + now.getMonth();
   const anno = `<p class="trsum"><b>${y}</b>: ${yd.length} ${yd.length === 1 ? 'giorno segnato' : 'giorni segnati'}, ${full} con tutto fatto</p><div class="yr">${MM.map((m, i) => {
@@ -1561,14 +1561,11 @@ function statsPage() {
   const md = monthInfo(stOff).days.filter(d => iso(d) >= start), hr = md.map(areaHours), wks = md.length / 7;
   const tm = Object.entries(AREE).map(([k, n]) => [n, wks ? hr.reduce((s, x) => s + (x.by[k] || 0), 0) / wks : 0]).filter(x => x[1] >= .05).sort((x, z) => z[1] - x[1]);
   const tempo = tm.length ? `${hbars(tm, tm[0][1], v => (v < 10 ? d1(v) : Math.round(v)) + ' h')}<p class="hint">Ore a settimana in agenda ${am(a)}, impegni fissi compresi. Sono previste, non misurate.</p>` : '<p class="sub">Nessun impegno con un orario in questo mese.</p>';
-  // Priorità: giorni della settimana, ultime 12 settimane
-  const p84 = Object.keys(S.days).filter(ds => ds < today && ds >= iso(addD(now, -84)) && prioOf(ds).of), pm = a.l.map(prioOf).filter(x => x.of);
-  const prio = `<p class="trsum">${pm.length ? `${cap(am(a))}: <b>${pm.reduce((s, x) => s + x.n, 0)} su ${pm.reduce((s, x) => s + x.of, 0)}</b>, tutte in ${pm.filter(x => x.n === x.of).length} giorni su ${pm.length}` : `${cap(am(a))} nessuna priorità scritta`}</p>${p84.length >= 7 ? hbars([1, 2, 3, 4, 5, 6, 0].map(g => [GS[g], (v => v === null ? null : v * 100)(prioRate(p84.filter(ds => parse(ds).getDay() === g)))]), 100, v => Math.round(v) + '%') + '<p class="hint">Quante ne completi, ultime 12 settimane.</p>' : `<p class="sub">Il grafico compare dopo 7 giorni con le priorità scritte: per ora ${p84.length}.</p>`}`;
   // Carico: abitudini nei giorni leggeri, medi e pieni (tre gruppi uguali, ultimi 90 giorni)
   const c90 = [...Array(90)].map((_, i) => addD(now, i - 90)).filter(d => iso(d) >= start).map(d => ({ h: areaHours(d).all, v: pctDay(iso(d)) })).sort((x, z) => x.h - z.h), t3 = Math.floor(c90.length / 3);
   const gr = [c90.slice(0, t3), c90.slice(t3, c90.length - t3), c90.slice(c90.length - t3)], gv = gr.map(g => avgOf(g.map(x => x.v))), gh = gr.map(g => avgOf(g.map(x => x.h))), df = Math.round((gv[2] - gv[0]) * 100);
   const carico = c90.length >= 21 && gh[2] - gh[0] >= 1 ? `<p class="trsum">${Math.abs(df) < 5 ? 'Gli impegni <b>non cambiano</b> le tue abitudini' : `Nei giorni pieni completi <b>${Math.abs(df)} punti in ${df < 0 ? 'meno' : 'più'}</b>`}</p>${hbars(['Leggeri', 'Medi', 'Pieni'].map((n, i) => [`${n}, ${Math.round(gh[i])} h`, gv[i] * 100]), 100, v => Math.round(v) + '%')}<p class="hint">Abitudini completate in base alle ore in agenda, ultimi 90 giorni.</p>` : `<p class="sub">Servono almeno 21 giorni, alcuni leggeri e altri pieni: per ora ${c90.length}.</p>`;
-  return onePage('ofi ost', hero, kpis, [['Mesi', `${cap(mn(a))} e ${mn(b)} a confronto`, mesi], ['Anno', 'Il tuo anno', anno], ['Tempo', 'Dove va il tempo', tempo], ['Priorità', 'Le tue priorità', prio], ['Carico', 'Giorni leggeri e giorni pieni', carico]]);
+  return onePage('ofi ost', hero, kpis, [['Mesi', `${cap(mn(a))} e ${mn(b)} a confronto`, mesi], ['Anno', 'Il tuo anno', anno], ['Tempo', 'Dove va il tempo', tempo], ['Carico', 'Giorni leggeri e giorni pieni', carico]]);
 }
 function waterPage() {
   const now = new Date(), today = iso(now), w = waterOf(today), G = WATER.goal;
@@ -1632,12 +1629,12 @@ function panelBody(p) {
   if (p === 'agenda') return ['Agenda', `${agenda(d)}<button class="addrow" data-act="addon" data-d="${ds}">+ Aggiungi a oggi</button>`];
   if (p === 'prio') {
     const top = day.top || ['', '', ''], topd = day.topd || [false, false, false];
-    const ph = ['La cosa più importante di oggi', 'Seconda priorità', 'Terza priorità'];
+    const ph = ['Priorità 1', 'Priorità 2', 'Priorità 3'];
     return ['3 priorità', [0, 1, 2].map(i => `<div class="pri${topd[i] ? ' on' : ''}"><button class="chk${topd[i] ? ' on' : ''}" data-act="topd" data-i="${i}" aria-label="Priorità ${i + 1} fatta" aria-pressed="${!!topd[i]}"></button>
       <input id="pri${i}" data-act="top" data-i="${i}" value="${esc(top[i])}" placeholder="${ph[i]}" aria-label="Priorità ${i + 1}"></div>`).join('')];
   }
-  if (p === 'late') return ['In sospeso', noHead(lateCard(ds)) || '<p class="empty">Niente in sospeso: sei in pari.</p>'];
-  if (p === 'tomorrow') return ['Prepara domani', noHead(tomorrowCard(addD(d, 1))).replace(/<h2>[^<]*<\/h2>\s*<p class="sub">[^<]*<\/p>/, '')];
+  if (p === 'late') return ['In sospeso', (noHead(lateCard(ds)) || '<p class="empty">Niente in sospeso: sei in pari.</p>') + undatedCard()];
+  if (p === 'tomorrow') return ['Domani', `${agenda(addD(d, 1))}<button class="addrow" data-act="addon" data-d="${iso(addD(d, 1))}">+ Aggiungi a domani</button>${tomorrowCard(addD(d, 1))}`];
   if (p === 'add') {
     const v = cur(), m = addD(monday(d), weekOff * 7);
     const def = sheet && sheet.d ? sheet.d : v === 'mese' && selDay ? selDay : v === 'settimana' && weekOff ? iso(m) : ds;
@@ -1657,24 +1654,6 @@ function panelBody(p) {
   if (p === 'wdays') {
     const today = iso(new Date());
     return ['Giorni della settimana', `<section class="days">${weekDays().map(d => `<div class="day${iso(d) === today ? ' today' : ''}"><h3>${GG[d.getDay()]} <span>${d.getDate()} ${MM[d.getMonth()].slice(0, 3)}</span></h3>${agenda(d)}</div>`).join('')}</section>`];
-  }
-  if (p === 'someday') return ['Prima o poi', somedayCard().replace(/<h2>Prima o poi<\/h2>/, '')];
-  if (p === 'review') {
-    const days = weekDays(), tr = trainingsOf(days), st = habitStats(days), pct = pctOf(days);
-    const late = lateTasks(iso(new Date())).length;
-    const sd = Object.values(S.tasks).filter(t => !t.date && !t.done).length;
-    const done = reviewDone();
-    const items = [
-      ['Guarda le abitudini', `${pct === null ? '—' : pct + '%'} della settimana · ` + st.map(s => `${esc(shortHab(s.k, s.l))} ${s.n}/${s.of}`).join(', ')],
-      ['Allenamenti', `${tr.filter(x => x.done).length} fatti su ${tr.length} previsti`],
-      ['Cosa ha funzionato e cosa no', 'Una riga per ciascuno: cosa ripeti, cosa cambi.'],
-      ['Svuota "In sospeso"', late ? `${late} attività da spostare o cancellare` : 'Niente in sospeso'],
-      ['Scegli da "Prima o poi"', sd ? `${sd} voci: dai una data a 1 o 2` : 'La lista è vuota'],
-      ['Controlla la prossima settimana', 'Impegni fissi da saltare o spostare, scadenze in arrivo'],
-      ['Scrivi le priorità di lunedì', 'Le 3 cose più importanti per ripartire'],
-    ];
-    return ['Review della settimana', `<p class="sub" style="margin-bottom:8px">15 minuti, la domenica. Le spunte restano su questo telefono.</p>
-      <ul class="rvl">${items.map(([t, s], i) => `<li class="${done[i] ? 'done' : ''}"><button class="cbx${done[i] ? ' on' : ''}" data-act="rvchk" data-i="${i}" aria-pressed="${!!done[i]}" aria-label="${esc(t)}"></button><div><b>${t}</b><small>${s}</small></div></li>`).join('')}</ul>`];
   }
   // --- Mese ---
   if (p === 'day') {
@@ -1709,12 +1688,11 @@ function panelBody(p) {
   }
   return ['', ''];
 }
-// Dalle 19:00: le 3 priorità di domani (salvate nel giorno di domani).
+// Le priorità di domani, per chi vuole scriverle (salvate nel giorno di domani).
 function tomorrowCard(t) {
   const ds = iso(t), top = S.days[ds]?.top || ['', '', ''];
-  const ph = ['La cosa più importante di domani', 'Seconda priorità', 'Terza priorità'];
-  return `<section class="card"><h2>Prepara domani</h2><p class="sub">${GG[t.getDay()]} ${t.getDate()} ${MM[t.getMonth()]}</p>
-  ${[0, 1, 2].map(i => `<div class="pri"><span class="pn">${i + 1}</span><input data-act="top" data-d="${ds}" data-i="${i}" value="${esc(top[i])}" placeholder="${ph[i]}" aria-label="Priorità ${i + 1} di domani"></div>`).join('')}</section>`;
+  return `<section class="card"><h2>Priorità di domani</h2>
+  ${[0, 1, 2].map(i => `<div class="pri"><span class="pn">${i + 1}</span><input data-act="top" data-d="${ds}" data-i="${i}" value="${esc(top[i])}" placeholder="Facoltativa" aria-label="Priorità ${i + 1} di domani"></div>`).join('')}</section>`;
 }
 // Attività di giorni passati non completate.
 function lateCard(today) {
@@ -1738,12 +1716,11 @@ function pctOf(days) {
 function mainOf(d) {
   const all = dayPlan(d), it = all.filter(x => !x.skip && !x.uni && !x.rem), rem = all.filter(x => x.rem).map(x => x.n).join(', ');
   const pick = it.find(x => x.id && !x.done) || it.find(x => x.fx && !x.train) || it.find(x => x.train) || it.find(x => x.id);
-  const sun = d.getDay() === 0;
   // Nomi brevi per gli impegni fissi ("Laboratorio di urbanistica" → "Laboratorio", "Palestra (facoltativa)" → "Palestra").
   const name = !pick ? '' : pick.id ? pick.n : pick.train ? pick.n.replace(/\s*\(.*\)$/, '') : pick.n.split(' ')[0];
-  const base = pick ? name + (pick.train && pick.t && !sun ? ' ' + pick.t : '') : UNI.days.includes(d.getDay()) ? 'Università' : '—';
+  const base = pick ? name + (pick.train && pick.t ? ' ' + pick.t : '') : UNI.days.includes(d.getDay()) ? 'Università' : '—';
   const txt = !rem ? base : base === '—' ? rem : base + ' · ' + rem;   // il reminder si aggiunge, non sostituisce l'impegno
-  return sun ? txt + ' · Review' : txt;
+  return txt;
 }
 // Allenamenti della settimana: previsti dal piano (esclusi i saltati) e fatti secondo l'abitudine "allen".
 function trainingsOf(days) {
@@ -1757,46 +1734,22 @@ function viewSett() {
   // (si vedono 3 righe e mezza, così si capisce che sotto ce ne sono altre).
   const hg = `<div class="hgw"><div class="hg hgh"><span></span>${days.map(d => `<span class="hl1${iso(d) === today ? ' td' : ''}">${GS[d.getDay()].charAt(0)}</span>`).join('')}</div>
     <div class="hg hgb${HAB.length > 3 ? ' many' : ''}">${HAB.map(([k, l]) => `<span class="hn">${esc(shortHab(k, l))}</span>${days.map(d => { const ds = iso(d); return `<i class="pd2 ${ds > today ? 'fut' : S.days[ds]?.h?.[k] ? 'on' : ''}"></i>`; }).join('')}`).join('')}</div></div>`;
-  // Giorni: impegno principale.
-  const gi = `<ul class="gl">${days.map(d => { const ds = iso(d); return `<li class="${ds < today ? 'past' : ds === today ? 'td' : ''}"><b>${cap(DOW[d.getDay()])}</b><span>${esc(mainOf(d))}</span></li>`; }).join('')}</ul>`;
+  // Giorni: impegno principale e quanti altri ce ne sono (università e rientro contano come uno; i reminder sono già scritti).
+  const more = d => { const n = dayPlan(d).filter(x => !x.skip && !x.rem && !(x.uni && x.rs == null)).length - 1; return n > 0 ? `<small>+${n}</small>` : ''; };
+  const gi = `<ul class="gl">${days.map(d => { const ds = iso(d); return `<li class="${ds < today ? 'past' : ds === today ? 'td' : ''}"><b>${cap(DOW[d.getDay()])} <em>${d.getDate()}</em></b><span>${esc(mainOf(d))}</span>${more(d)}</li>`; }).join('')}</ul>`;
   // Allenamenti: fatti / previsti.
   const tr = trainingsOf(days), done = tr.filter(x => x.done).length;
-  const al = `<div class="big"><b>${done}</b><span>/${tr.length}</span></div><div class="tdots">${tr.map(x => `<i class="pd2 ${x.done ? 'on' : x.future ? 'fut' : ''}" title="${GG[x.d.getDay()]}"></i>`).join('')}</div>`;
-  // Prima o poi.
-  const sd = Object.entries(S.tasks).filter(([, t]) => !t.date && !t.done);
-  const pp = sd.length ? `<ul class="sl">${sd.slice(0, 2).map(([, t]) => `<li><b>${esc(t.title)}</b></li>`).join('')}</ul>${sd.length > 2 ? `<p class="small faint" style="margin:2px 0 0">+${sd.length - 2} altre</p>` : ''}`
-    : '<p class="small mutd" style="margin:0">Niente in lista.</p>';
-  // Review.
-  const sun = new Date().getDay() === 0 && weekOff === 0;
-  const rv = `<div class="pd"><p>${sun ? 'Oggi' : 'Domenica'}, 15 minuti.<br>Cosa ha funzionato e cosa no.</p><button class="pill${sun ? ' solid' : ''}" data-act="open" data-p="review">Apri</button></div>`;
+  const al = `<div class="big"><b>${done}</b><span>/${tr.length}</span></div><ul class="tdots">${tr.map(x => `<li><i class="pd2 ${x.done ? 'on' : x.future ? 'fut' : ''}"></i>${cap(DOW[x.d.getDay()])}</li>`).join('')}</ul>`;
   return widget('a-hab', 'whab', 'habit', 'Abitudini', `<span class="meta">${pct === null ? '—' : pct + '%'}</span>`, hg)
     + widget('a-gi', 'wdays', 'cal', 'Giorni', '', gi)
-    + widget('a-al', 'wtrain', 'dumbbell', 'Allenamenti', '', al)
-    + widget('a-pp', 'someday', 'inbox', 'Prima o poi', badge(sd.length), pp)
-    + widget('a-rv' + (sun ? ' hot' : ''), 'review', 'repeat', 'Review della settimana', '', rv);
+    + widget('a-al', 'wtrain', 'dumbbell', 'Allenamenti', '', al);
 }
-// Attività senza data: da fare "prima o poi".
-function somedayCard() {
-  const list = Object.entries(S.tasks).filter(([, t]) => !t.date).sort((a, b) => (a[1].done - b[1].done) || a[1].title.localeCompare(b[1].title));
-  return `<section class="card"><h2>Prima o poi</h2>
-  ${list.length ? '<ul class="ag">' + list.map(([id, t]) => `<li class="${t.done ? 'done' : ''}"><span class="tm">—</span><span class="dot ${esc(t.area || 'pers')}"></span>
-    <span class="tt">${t.dl ? '<span class="dl">Scadenza · </span>' : ''}${taskName(id, t.title)}</span>
-    <span class="acts"><button class="mini${t.done ? ' on' : ''}" data-act="done" data-id="${id}" aria-label="Segna come fatto">✓</button><button class="mini" data-act="del" data-id="${id}" aria-label="Elimina">×</button></span></li>`).join('') + '</ul>'
-    : '<p class="empty">Le cose da fare senza una data precisa. Toccane una per darle un giorno.</p>'}
-  <form data-form="someday"><div class="row"><input name="title" placeholder="Riparare la bici" required aria-label="Nuova attività senza data"><select name="area" aria-label="Area">${areaOpts('pers')}</select><button class="primary">Aggiungi</button></div></form></section>`;
-}
-
-// Spunte della checklist della review: solo su questo telefono (localStorage), una lista per settimana.
-// Se la memoria del telefono non è disponibile, le spunte restano almeno finché l'app è aperta.
-const reviewKey = () => 'agenda-review-' + iso(weekDays()[0]), reviewMem = {};
-function reviewDone() {
-  try { const v = localStorage.getItem(reviewKey()); if (v) return JSON.parse(v); } catch (e) {}
-  return reviewMem[reviewKey()] || [];
-}
-function reviewToggle(i) {
-  const d = [...reviewDone()]; d[i] = !d[i]; reviewMem[reviewKey()] = d;
-  try { localStorage.setItem(reviewKey(), JSON.stringify(d)); } catch (e) {}
-  render(true);
+// Attività senza data, rimaste dal vecchio elenco "Prima o poi": non se ne creano più, ma quelle che ci sono non si perdono.
+const undated = () => Object.entries(S.tasks).filter(([, t]) => !t.date && !t.done).sort((a, b) => a[1].title.localeCompare(b[1].title));
+function undatedCard() {
+  const list = undated(); if (!list.length) return '';
+  return `<section class="card"><h2>Senza data</h2><p class="hint">Vengono dal vecchio elenco “Prima o poi”. Toccane una per darle un giorno.</p><ul class="ag">${list.map(([id, t]) => `<li><span class="tm">—</span><span class="dot ${esc(t.area || 'pers')}"></span><span class="tt">${taskName(id, t.title)}</span>
+    <span class="acts"><button class="mini" data-act="done" data-id="${id}" aria-label="Segna come fatto">✓</button><button class="mini" data-act="del" data-id="${id}" aria-label="Elimina">×</button></span></li>`).join('')}</ul></section>`;
 }
 
 // ---------- Livello Mese ----------
@@ -1913,7 +1866,7 @@ function viewMese() {
 
 // Icona e riga di riepilogo di ogni pannello.
 const PANEL_ICON = { finup: 'fin', fintel: 'fin', ring: 'target', habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
-  whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', someday: 'inbox', review: 'repeat', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', fixed: 'pin' };
+  whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', fixed: 'pin' };
 const longDate = d => `${GG[d.getDay()]} ${d.getDate()} ${MM[d.getMonth()]}`;
 const impegni = n => n === 1 ? '1 impegno' : `${n} impegni`;
 // "2 impegni · 1 reminder": i reminder non contano come impegni.
@@ -1931,15 +1884,13 @@ function panelSub(p) {
     case 'tomorrow': return longDate(addD(d, 1));
     case 'whab': { const pc = pctOf(days); return `${weekRange(days[0])}${pc === null ? '' : ' · ' + pc + '%'}`; }
     case 'wdays': return weekRange(days[0]);
-    case 'someday': { const n = Object.values(S.tasks).filter(t => !t.date && !t.done).length; return n === 1 ? '1 da fare' : `${n} da fare`; }
-    case 'review': return 'Domenica, 15 minuti';
     case 'day': { const sd = parse(selDay || ds); return dayCount(sd); }
     case 'deadlines': return cap(MM[first.getMonth()]) + ' ' + first.getFullYear();
     case 'goals': { const g = Object.values(S.goals).filter(x => x.month === mk); return g.length ? `${g.filter(x => x.done).length} di ${g.length} raggiunti` : cap(MM[first.getMonth()]); }
     case 'fixed': return 'Da config.js';
     case 'menu': return 'Versione ' + VERSION;
     case 'fintel': return 'Solo da guardare, protette da password';
-    case 'finup': return 'Revolut e Trade Republic, in formato CSV';
+    case 'finup': return 'Revolut e Trade Republic, in Excel o CSV';
     default: return '';
   }
 }
@@ -1993,14 +1944,14 @@ function sheetView() {
     const t = S.tasks[sheet.id]; if (!t) { sheet = null; return ''; }
     label = 'Modifica attività';
     const sr = serie(sheet.id), si = sr.findIndex(x => x[0] === sheet.id), nx = sr.length - si;
-    body = sheetHead('list', 'Modifica attività', !t.date ? 'Prima o poi' : lastDay(t) !== t.date ? `Dal ${parse(t.date).getDate()} ${MM[parse(t.date).getMonth()].slice(0, 3)} al ${parse(lastDay(t)).getDate()} ${MM[parse(lastDay(t)).getMonth()].slice(0, 3)}` : longDate(parse(t.date)) + (sr.length > 1 && si >= 0 ? ` · si ripete, ${si + 1} di ${sr.length}` : '')) + `<form data-form="edit" data-id="${sheet.id}">
+    body = sheetHead('list', 'Modifica attività', !t.date ? 'Senza data' : lastDay(t) !== t.date ? `Dal ${parse(t.date).getDate()} ${MM[parse(t.date).getMonth()].slice(0, 3)} al ${parse(lastDay(t)).getDate()} ${MM[parse(lastDay(t)).getMonth()].slice(0, 3)}` : longDate(parse(t.date)) + (sr.length > 1 && si >= 0 ? ` · si ripete, ${si + 1} di ${sr.length}` : '')) + `<form data-form="edit" data-id="${sheet.id}">
     <input name="title" value="${esc(t.title)}" required aria-label="Attività">
-    <div class="row"><input type="date" name="date" value="${esc(t.date || '')}" aria-label="Giorno (vuoto = Prima o poi)"><select class="norem" name="area" aria-label="Area">${areaOpts(t.area || 'pers')}</select></div>
+    <div class="row"><input type="date" name="date" value="${esc(t.date || '')}" aria-label="Giorno"><select class="norem" name="area" aria-label="Area">${areaOpts(t.area || 'pers')}</select></div>
     ${remBox(isRem(sheet.id))}
     <div class="row norem"><label class="tl">Fino al<input type="date" name="enddate" value="${esc(lastDay(t) !== t.date ? t.endDate : '')}" aria-label="Fino al (facoltativo, per impegni di più giorni)"></label></div>
     <div class="row norem"><label class="tl">Dalle<input type="time" name="time" value="${esc(t.time || '')}" aria-label="Ora di inizio"></label><label class="tl">alle<input type="time" name="end" value="${esc(t.end || '')}" aria-label="Ora di fine"></label></div>
     <label class="cb norem"><input type="checkbox" name="dl"${t.dl ? ' checked' : ''}> È una scadenza (esame, consegna)</label>
-    <p class="hint norem">Più giorni: “Fino al” è l'ultimo giorno; “Dalle” vale per il primo, “alle” per l'ultimo. Senza data l'attività va in “Prima o poi”.</p>
+    <p class="hint norem">Più giorni: “Fino al” è l'ultimo giorno; “Dalle” vale per il primo, “alle” per l'ultimo.</p>
     ${si >= 0 && nx > 1 ? `<div class="row"><label class="tl">Cambia<select name="scope" aria-label="A quali ripetizioni applicare la modifica"><option value="una">solo questa volta</option><option value="poi">questa e le successive (${nx})</option></select></label></div>` : ''}
     <div class="row end">${sr.length > 1 && si >= 0 ? `<button type="button" class="ghost" data-act="del" data-id="${sheet.id}">Elimina…</button>` : ''}<button type="button" class="ghost" data-act="close">Annulla</button><button class="primary">Salva</button></div></form>`;
   }
@@ -2023,11 +1974,6 @@ function sheetView() {
   const anim = ' anim';   // il nodo resta lo stesso (vedi morph): l'animazione parte solo quando il pannello nasce
   const key = [sheet.kind, sheet.p, sheet.id, sheet.k, sheet.d || sheet.ds, sheet.t].join('|');
   return `${sheet.back ? pageView(sheet.back, true) : ''}<div class="ov${anim}${sheet.back ? ' over' : ''}" data-key="${esc(key)}" data-act="close" style="top:${sheet.back ? 0 : sheetTop()}px"><div class="sheet${anim}" role="dialog" aria-modal="true" aria-label="${esc(label)}">${body}</div></div>`;
-}
-
-function footer() {
-  return `<div class="foot">${pushState === 'on' ? '<button class="ghost" data-act="pushtest">Invia notifica di prova</button>' : ''}<button class="ghost" data-act="export">Scarica backup</button><button class="ghost" data-act="logout">Esci</button></div>
-  <p class="hint center">Versione ${VERSION}</p>`;
 }
 
 function viewLogin() {
@@ -2147,7 +2093,7 @@ app.addEventListener('click', async e => {
   else if (a === 'finsend') finUpSend();
   else if (a === 'finlaunch') finLaunch();
   else if (a === 'finmore') { Object.assign(up, { st: 'scelta', files: [], err: '' }); render(true); }
-  else if (a === 'rvchk') reviewToggle(+b.dataset.i);
+  else if (a === 'haboff') { habOff = habOff ? 0 : -1; render(true); }
   else if (a === 'theme') setTheme(b.dataset.v);
   else if (a === 'wk0') { weekOff = 0; render(true); }
   else if (a === 'mo0') { monthOff = 0; render(true); }
@@ -2174,7 +2120,6 @@ app.addEventListener('click', async e => {
   else if (a === 'gdel' && S.goals[id]) { lastDel = ['goals', id, S.goals[id]]; put('goals', id, null); flash('Obiettivo eliminato', true); }
   else if (a === 'wk') { weekOff += +b.dataset.v; render(true); }
   else if (a === 'mo') goMonth(+b.dataset.v);
-  else if (a === 'sel') { selDay = b.dataset.d; render(true); }
   else if (a === 'swap') { signup = !signup; render(true); }
   else if (a === 'bkpick') bkPick();
   else if (a === 'bkgo' && bk) bkGo(b.dataset.v === 'tutto');
@@ -2414,7 +2359,7 @@ app.addEventListener('submit', async e => {
   if (f.dataset.form === 'finopenpw') return finPwEnter(String(fd.get('pw')));
   if (f.dataset.form === 'fxtime') { const t = String(fd.get('t') || ''); if (t) { setFx(f.dataset.d, f.dataset.k, { t }); flash('Orario cambiato solo per questo giorno'); } return; }
   const raw = String(fd.get('title') || '').trim(), title = (f.dataset.form === 'task' && parseQuick(raw)?.title) || raw; if (!title) return;
-  if (f.dataset.form === 'task' || f.dataset.form === 'edit' || f.dataset.form === 'someday') {
+  if (f.dataset.form === 'task' || f.dataset.form === 'edit') {
     // Si ripete: una riga per ogni volta, tutte con lo stesso codice di serie.
     const ripAdd = v => {
       const r = ripGet(f), err = ripErr(r); if (err) { flash(err); return; }
@@ -2449,7 +2394,8 @@ app.addEventListener('submit', async e => {
     }
     let time = String(fd.get('time') || ''), end = String(fd.get('end') || '');
     if (fd.get('allday')) { time = PL.from; end = PL.to; }
-    const date = f.dataset.form === 'someday' ? null : String(fd.get('date') || '') || (f.dataset.form === 'edit' ? null : iso(new Date()));
+    const date = String(fd.get('date') || '') || (f.dataset.form === 'edit' ? '' : iso(new Date()));
+    if (!date) { flash('Scegli il giorno'); return; }
     // "Fino al": impegno su più giorni (non per le scadenze né per "Prima o poi").
     let endDate = String(fd.get('enddate') || '');
     if (endDate && date && endDate < date) { flash('“Fino al” deve essere uguale o dopo il primo giorno'); return; }
@@ -2478,8 +2424,16 @@ window.addEventListener('hashchange', () => {   // cambiare livello chiude il pa
   if (cur() === shown) return;   // livello già disegnato da goLevel
   sheet = null; render(true);
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { habOff = 0; render(); sync(); } });
 window.addEventListener('online', sync);
+// Ogni minuto: la linea "adesso" avanza e a mezzanotte si passa da soli al giorno nuovo.
+let minute = '';
+setInterval(() => {
+  const n = new Date(), k = iso(n) + toHM(n.getHours() * 60 + n.getMinutes());
+  if (document.hidden || !user || k === minute) return;
+  if (minute && minute.slice(0, 10) !== iso(n)) habOff = 0;
+  minute = k; render();
+}, 5000);
 // Sul computer la finestra resta aperta a lungo: ogni 2 minuti si vede ciò che è cambiato dal telefono.
 setInterval(() => { if (!document.hidden && !sheet && isDesk()) sync(); }, 120000);
 

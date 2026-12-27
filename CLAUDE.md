@@ -67,7 +67,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   Un pannello aperto da una schermata ci torna chiudendosi (`sheet.back`, `sheetBack`). Gli altri widget usano ancora i pannelli;
   candidato: Obiettivi.
   **Statistiche** (`statsPage`, dal livello Mese, al posto del vecchio pannello): un mese (`stOff`) confrontato con quello prima, poi Mesi, Anno (un quadratino
-  per giorno), Tempo (ore *previste* per area, `areaHours` su `dayPlan`), Priorità, Carico (abitudini nei giorni leggeri e pieni). Umore e puntualità: scartati dall'utente.
+  per giorno), Tempo (ore *previste* per area, `areaHours` su `dayPlan`), Carico (abitudini nei giorni leggeri e pieni). Umore, puntualità e priorità: scartati.
   I livelli cambiano con `location.replace`, così non riempiono la cronologia.
   **Ogni schermata sta in una visuale senza scorrere** (`onePage`, richiesta dell'utente): comandi in alto, tre numeri, poi un grafico
   alla volta scelto con i pulsanti (`pgTab`); sul computer i grafici sono tutti visibili. In Abitudini, toccando un giorno del
@@ -78,12 +78,13 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - **Giorno** (`viewGiorno`): Abitudini (largo, cerchi spuntabili dal widget, 5 per riga; con più di 5
   abitudini il riquadro scorre in verticale e la riga sotto si intravede), Agenda (alto,
   linea "adesso", passati barrati), Acqua (piccolo, + e −), Priorità (piccolo, spuntabili), In sospeso (piccolo,
-  contatore), Domani (piccolo, in evidenza dalle 19 finché le priorità non sono 3).
+  contatore), Domani (piccolo: i primi impegni del giorno dopo, in evidenza dalle 19).
+  Nel riquadro Abitudini il pulsante "ieri" (`habOff`) serve a rimediare a una sera dimenticata; torna a oggi riaprendo l'app.
+  Attività vecchie senza data (`undated`): in fondo al pannello In sospeso; non se ne creano più.
 - **Settimana** (`viewSett`): Abitudini (griglia pallini con tutte le abitudini: riga dei giorni ferma,
   righe che scorrono, se ne vedono 3 e mezza; percentuale),
-  Giorni (alto, impegno principale per giorno: `mainOf`), Allenamenti (fatti/previsti da piano
-  in config.js + abitudine `allen`), Prima o poi, Review della settimana (checklist; spunte
-  salvate SOLO nel telefono in localStorage `agenda-review-<lunedì>`).
+  Giorni (largo, impegno principale per giorno: `mainOf`, e quanti altri), Allenamenti (largo, fatti/previsti da piano
+  in config.js + abitudine `allen`). **Prima o poi** e **Review** tolti il 27/12/2026: l'utente non li usava mai.
 - **Mese** (`viewMese`): Calendario 2×2 (sfondo più blu = più abitudini, oggi con il bordo d'oro, un
   segno per attività inserita (`dayMarks`: pallino = impegno, lineetta = scadenza aperta, max 4
   e poi "+"; gli impegni fissi non contano; gli impegni su più giorni sono invece una lineetta arrotondata
@@ -111,7 +112,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   Sul telefono la password si scrive una volta, poi Face ID (WebAuthn, `finFaceOn`/`finFace`): la chiave resta in IndexedDB, non esportabile, solo
   se Face ID è attivo. Face ID è un controllo dell'app, non cifra la chiave. Si richiude uscendo dall'app; "Esci" cancella chiave e copia locale.
   Prova: `_prova/build-finvero.py` → `finvero.html` (dati inventati, Face ID simulato).
-- **Carica estratti** (`up`, `finUp*`): i CSV vanno in `finanza/da-caricare` (unica cartella scrivibile) con `richiesta.json`; il
+- **Carica estratti** (`up`, `finUp*`): CSV o Excel .xlsx (letti da `finanza/programma/excel.py`) vanno in `finanza/da-caricare` (unica cartella scrivibile) con `richiesta.json`; il
   collegamento `agenda-finanze:` avvia `finanza/programma/carica.py`, che risponde con `esito.json`. Il collegamento si crea con il doppio
   clic dell'utente su `finanza/collega-agenda.bat` (dal terminale di Claude il registro resta nell'area privata dell'app).
   Prove: `_prova/build-finanze.py` → `finanze.html` (`?auto=1` = scelta file simulata), `_prova/estratti-finti.py` e `_prova/finanza-prova/`

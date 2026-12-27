@@ -215,7 +215,7 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 /* Vetro (tema scuro): la luce blu viene dall'alto a sinistra e sfuma da un riquadro all'altro.
    a = quanta luce nell'angolo più illuminato, b = nell'angolo opposto; --k = intensità generale (0 nel tema chiaro). */
 .w.a-hab,.w.a-cal,.pcard.lit{--a:.42;--b:.15;--g:125deg}.w.a-ag,.w.a-gi{--a:.30;--b:.08;--g:160deg}
-.w.a-ac,.w.a-al{--a:.17;--b:.08}.w.a-pr,.w.a-pp{--a:.12;--b:.06}.w.a-so,.w.a-rv,.w.a-sc{--a:.13;--b:.05}.w.a-st{--a:.09;--b:.04}.w.a-pd,.w.a-ob,.w.a-fx{--a:.08;--b:.04}
+.w.a-ac,.w.a-al{--a:.17;--b:.08}.w.a-pr{--a:.12;--b:.06}.w.a-so,.w.a-sc{--a:.13;--b:.05}.w.a-st{--a:.09;--b:.04}.w.a-pd,.w.a-ob,.w.a-fx{--a:.08;--b:.04}
 .k3 div{--a:.22;--b:.12}.k3 div:nth-child(2){--a:.17;--b:.09}.k3 div:nth-child(3){--a:.13;--b:.07}.one .ptab{--a:.17;--b:.08;--g:100deg}
 option{background:var(--sheet)}
 /* Finanze (computer) */
@@ -307,10 +307,6 @@ button.findrop{cursor:pointer}.findrop b{font:700 24px/1.15 var(--cond);color:va
 .sl li small{font-size:11.5px;color:var(--faint)}
 
 /* Prepara domani */
-.pd{flex:1;display:flex;align-items:center;gap:12px}
-.pd p{flex:1;margin:0;font-size:13px;color:var(--mut);line-height:1.35}
-.pill{flex:none;min-height:36px;padding:0 16px;border-radius:18px;border:0;font-weight:700;font-size:14px;cursor:pointer;background:var(--glass-hi);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
-.pill.solid{background:var(--solid);color:var(--onsolid);box-shadow:0 4px 12px -4px rgba(0,0,0,.4)}
 .w.hot{background:var(--glass-hi);border-color:var(--hi);box-shadow:var(--shadow),inset 0 0 0 1px var(--hi)}
 
 /* Frecce accanto alla data (Settimana, Mese) */
@@ -321,9 +317,8 @@ button.findrop{cursor:pointer}.findrop b{font:700 24px/1.15 var(--cond);color:va
 .kn.txt{width:auto;padding:0 8px;font-size:12px;font-weight:700;border-radius:11px}
 
 /* Settimana: disposizione */
-.board.settimana{grid-template-rows:minmax(0,.92fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.62fr);
-  grid-template-areas:"hab hab" "gi al" "gi pp" "rv rv"}
-.board.settimana .a-hab{grid-area:hab}.a-gi{grid-area:gi}.a-al{grid-area:al}.a-pp{grid-area:pp}.a-rv{grid-area:rv}
+.board.settimana{grid-template-rows:minmax(0,1fr) minmax(0,1.5fr) minmax(0,.62fr);grid-template-areas:"hab hab" "gi gi" "al al"}
+.board.settimana .a-hab{grid-area:hab}.a-gi{grid-area:gi}.a-al{grid-area:al}
 .hg{flex:1;display:grid;grid-template-columns:4.4em repeat(7,minmax(0,1fr));align-items:center;justify-items:center;row-gap:2px;font-size:11.5px}
 .hgw{flex:1;min-height:0;display:flex;flex-direction:column}
 .hg.hgh{flex:none;padding-bottom:3px}
@@ -337,17 +332,18 @@ button.findrop{cursor:pointer}.findrop b{font:700 24px/1.15 var(--cond);color:va
 .pd2.on{background:var(--solid);box-shadow:none}
 .pd2.fut{box-shadow:none;border:1.5px dashed var(--empty)}
 .gl{display:flex;flex-direction:column;flex:1;justify-content:space-between}
-.gl li{display:grid;grid-template-columns:2.6em minmax(0,1fr);gap:6px;font-size:13px;padding:3px 0;border-bottom:1px solid var(--line)}
+.gl li{flex:1;align-items:center;display:grid;grid-template-columns:3.9em minmax(0,1fr) auto;gap:6px;font-size:14px;padding:2px 0;border-bottom:1px solid var(--line)}
 .gl li:last-child{border-bottom:0}
-.gl li b{font-weight:700}
+.gl li b{font-weight:700}.gl em{font-style:normal;font-weight:500;color:var(--mut)}.gl small{font-size:12px;color:var(--mut)}
 .gl li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gl li.past{color:var(--faint)}.gl li.past b{text-decoration:line-through}
 .gl li.td b,.gl li.td span{font-weight:800}
-.big{display:flex;align-items:baseline;gap:2px;margin:2px 0 8px}
+.a-al .wb{flex-direction:row;align-items:center;gap:18px}.big{flex:none;display:flex;align-items:baseline;gap:2px}
 .big b{font:700 44px/1 var(--cond);color:var(--num)}
 .big span{font-size:18px;color:var(--mut);font-weight:600}
-.tdots{display:flex;flex-wrap:wrap;gap:5px}
-.tdots .pd2{width:13px;height:13px}
+.tdots{flex:1;display:flex;justify-content:space-between;gap:5px}.tdots li{display:grid;justify-items:center;gap:5px;font-size:11.5px;color:var(--mut)}
+.tdots .pd2{width:15px;height:15px}
+.wh .hy{margin-left:auto}.wh .hy+.meta{margin-left:0}.a-pd .more{margin:auto 0 0}
 .wt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* iPhone stretti (375 px: mini, SE): widget un po' più compatti */
 @media (max-width:380px){
@@ -405,37 +401,25 @@ form:has([name=rem]:checked) .norem{display:none}
 .tseg button[aria-pressed=true]{background:var(--glass-hi);color:var(--ink);box-shadow:0 2px 8px -3px rgba(0,0,0,.3)}
 
 /* Pannelli: review e statistiche */
-.rvl li{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
-.rvl li:last-child{border-bottom:0}
-.rvl .cbx{margin-top:2px;width:22px;height:22px;border-radius:7px}
-.rvl b{display:block;font-weight:600}.rvl small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
-.rvl li.done b{text-decoration:line-through;color:var(--mut)}
-.stl li{padding:10px 0;border-bottom:1px solid var(--line)}.stl li:last-child{border-bottom:0}
-.stt{display:flex;justify-content:space-between;font-size:15px}.stt span{font-weight:800}
 .stb{height:8px;border-radius:4px;background:var(--line);margin:6px 0 4px;overflow:hidden}.stb i{display:block;height:100%;background:var(--solid);border-radius:4px}
-.stl small{color:var(--mut);font-size:12.5px}
 
 /* Schermi piccoli (es. iPhone SE): si può scorrere */
 @media (max-height:720px){
   .shell{height:auto;min-height:100dvh;max-height:none}
   .board.oggi,.board.settimana,.board.mese{grid-template-rows:auto;grid-auto-rows:minmax(150px,auto)}
-  .board.oggi .a-hab{min-height:128px}.board .a-rv{min-height:96px}
+  .board.oggi .a-hab{min-height:128px}.board .a-al{min-height:96px}
   .board.mese .a-cal{min-height:330px}.board.settimana .a-gi{min-height:300px}
   .pager{flex:none}.trk{align-items:flex-start}
 }
 @media (min-width:700px){.shell{padding-top:28px}}
 
 /* ---------- Viste non ancora ridisegnate (Settimana, Mese) ---------- */
-.board.legacy{display:block;overflow:auto;border-radius:24px}
 .card{background:linear-gradient(var(--g,150deg),rgb(var(--l1)/calc(var(--a,.15)*var(--k))),rgb(var(--l2)/calc(var(--b,.07)*var(--k)))),var(--base,var(--glass));border:1px solid var(--stroke);box-shadow:var(--shadow);border-radius:24px;padding:14px 16px;margin:0 0 12px}
 h2{font-size:16px;margin:0 0 8px;font-weight:700}
 .sub{margin:0;color:var(--mut)}
 .hint{color:var(--mut);font-size:13px;margin:4px 0}
 .hint.center{text-align:center;margin-top:12px}
 .empty{color:var(--mut);margin:4px 0}
-.navrow{display:flex;align-items:center;gap:10px;margin:0 0 12px}
-.navrow h1{flex:1;text-align:center;font-size:20px;margin:0}
-.navrow button{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--stroke);background:linear-gradient(var(--g,150deg),rgb(var(--l1)/calc(var(--a,.15)*var(--k))),rgb(var(--l2)/calc(var(--b,.07)*var(--k)))),var(--base,var(--glass));font-size:22px;cursor:pointer}
 .scroll{overflow-x:auto}
 table.grid{border-collapse:collapse;width:100%}
 .grid th,.grid td{padding:4px 1px;text-align:center}
@@ -500,7 +484,7 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 .yr i{height:100%;max-height:15px;border-radius:2.5px;background:color-mix(in srgb,var(--solid) calc(var(--p,0) * 100%),var(--cell))}.yr .no{background:none;box-shadow:inset 0 0 0 1px var(--line)}.yr .x{background:none}.yr .td{box-shadow:0 0 0 1.5px var(--ring)}
 .yr [aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--ring);color:var(--num)}.yr button:disabled{cursor:default}
 @media (max-height:719px){.cmp{gap:9px}.yr button{flex:none;height:22px}}
-@media (min-width:1000px){.ost .opr{grid-template-rows:repeat(26,minmax(0,1fr));grid-auto-rows:auto;row-gap:0}.ost .ch.ch{grid-column:2;margin-bottom:14px;padding:12px 14px}.ost .ch[data-key=ch0]{grid-area:1/1/13/2}.ost .ch[data-key=ch1]{grid-area:13/1/27/2;margin-bottom:0}.ost .ch[data-key=ch2]{grid-row:1/9}.ost .ch[data-key=ch3]{grid-row:9/19}.ost .opr .ch[data-key=ch4]:last-child:nth-child(even){grid-area:19/2/27/3;margin-bottom:0}
+@media (min-width:1000px){.ost .opr{grid-template-rows:repeat(26,minmax(0,1fr));grid-auto-rows:auto;row-gap:0}.ost .ch.ch{grid-column:2;margin-bottom:14px;padding:12px 14px}.ost .ch[data-key=ch0]{grid-area:1/1/13/2}.ost .ch[data-key=ch1]{grid-area:13/1/27/2;margin-bottom:0}.ost .ch[data-key=ch2]{grid-row:1/14}.ost .ch[data-key=ch3]{grid-row:14/27;margin-bottom:0}
   .ost .ch h2{margin-bottom:4px;flex:none}.ost .ch .hint{margin-top:4px}.ost .ch .hbs li{min-height:18px}.ost .yr button{flex:1;height:auto}.ost .cmp{gap:0}}
 /* "Si ripete": pulsante che apre le opzioni; acceso = solo contorno d'oro */
 .ript{display:flex;align-items:center;justify-content:center;gap:9px;min-height:46px;margin:4px 0 12px;border:1px solid var(--line);border-radius:14px;background:var(--glass-hi);font-weight:600;cursor:pointer}.ript svg{width:19px;height:19px}
@@ -594,8 +578,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-27.4"></script>
+<script src="config.js?v=2026-12-27.5"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-27.4"></script>
+<script src="app.js?v=2026-12-27.5"></script>
 </body>
 </html>
