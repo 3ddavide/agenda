@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-27.1';
+const VERSION = '2026-12-27.2';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -1260,7 +1260,7 @@ function viewGiorno() {
 // ---------- Schermate intere ----------
 // Alcuni riquadri aprono una schermata vera (sheet.kind = 'page') invece del pannello: comandi, grafici e
 // statistiche. Per aggiungerne una: una voce in PAGES con titolo e funzione. Per ora acqua, abitudini e allenamenti.
-const PAGES = { water: ['Acqua', waterPage], habits: ['Abitudini', habitsPage], wtrain: ['Allenamenti', trainPage], finp: ['Finanze', finPhone] };
+const PAGES = { water: ['Acqua', waterPage], habits: ['Abitudini', habitsPage], wtrain: ['Allenamenti', trainPage], finp: ['Finanze', finPhone], stats: ['Statistiche', statsPage] };
 let waterRange = '7', waterSel = '';   // periodo del grafico e barra scelta
 const litri = n => (n * WATER.ml / 1000).toLocaleString('it-IT', { maximumFractionDigits: 2 });
 const bicch = n => n === 1 ? '1 bicchiere' : `${String(n).replace('.', ',')} bicchieri`;
@@ -1368,6 +1368,56 @@ function trainPage() {
   const yes = all.filter(x => x.done), no = all.filter(x => !x.done), oth = l => Math.round(l.reduce((a, x) => a + (countDay(x.ds) - (x.done ? 1 : 0)) / Math.max(1, HAB.length - 1), 0) / l.length * 100);
   const link = `${yes.length >= 5 && no.length >= 5 ? hbars([['Se ti alleni', oth(yes)], ['Se salti', oth(no)]], 100, pt) + '<p class="hint">Quante delle altre abitudini completi nei giorni con un allenamento previsto.</p>' : '<p class="sub">Servono almeno 5 allenamenti fatti e 5 saltati.</p>'}`;
   return onePage('otr', hero, kpis, [['Settimane', 'Settimana per settimana', weeks], ['Giorni', 'In quali giorni ti alleni', byDay], ...(byType ? [['Tipo', 'Per tipo', byType]] : []), ['Abitudini', 'Allenamento e altre abitudini', link]]);
+}
+// ---------- Statistiche (dal livello Mese) ----------
+// Un mese alla volta confrontato con quello prima. Medie dal primo giorno con una spunta, senza oggi che non è finito.
+let stOff = 0;   // 0 = mese attuale, -1 = quello prima…
+const avgOf = l => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null;
+const prioOf = ds => { const t = S.days[ds]?.top || [], k = S.days[ds]?.topd || [], w = [0, 1, 2].filter(i => t[i] && t[i].trim()); return { of: w.length, n: w.filter(i => k[i]).length }; };
+const prioRate = l => { const p = l.map(prioOf), of = p.reduce((a, x) => a + x.of, 0); return of ? p.reduce((a, x) => a + x.n, 0) / of : null; };
+function monthStats(off) {
+  const { first, days } = monthInfo(off), start = firstDay(), today = iso(new Date()), l = days.map(iso).filter(ds => ds >= start && ds < today);
+  const tr = trainingsOf(days).filter(x => x.ds >= start && x.ds < today);
+  return { first, l, hab: avgOf(l.map(pctDay)), one: HAB.map(([k]) => avgOf(l.map(ds => dayVal(ds, k)))), tr: tr.length ? tr.filter(x => x.done).length / tr.length : null, wat: avgOf(l.map(waterOf).filter(x => x)), pri: prioRate(l) };
+}
+// Ore in agenda per area (impegni fissi compresi); gli orari sovrapposti contano una volta sola.
+function areaHours(d) {
+  const by = {}, len = l => { let t = 0, end = 0; for (const [a, b] of l.sort((x, y) => x[0] - y[0])) { t += Math.max(0, b - Math.max(a, end)); end = Math.max(end, b); } return t / 60; };
+  for (const x of dayPlan(d)) if (!x.skip && !x.rem && x.rs != null && x.re > x.rs) (by[x.a] = by[x.a] || []).push([Math.max(0, x.rs), Math.min(1440, x.re)]);
+  return { all: len(Object.values(by).flat()), by: Object.fromEntries(Object.entries(by).map(([k, l]) => [k, len(l)])) };
+}
+function statsPage() {
+  const now = new Date(), today = iso(now), start = firstDay(), a = monthStats(stOff), b = monthStats(stOff - 1), mn = m => MM[m.first.getMonth()], am = m => (mn(m)[0] === 'a' ? 'ad ' : 'a ') + mn(m), y = a.first.getFullYear();
+  const d1 = v => String(r1(v)).replace('.', ','), sg = n => n > 0 ? '+' + n : n < 0 ? '−' + Math.abs(n) : '=';
+  const dp = (x, z) => x === null || z === null ? '' : sg(Math.round(x * 100) - Math.round(z * 100)), dw = a.wat === null || b.wat === null ? '' : (v => (v > 0 ? '+' : v < 0 ? '−' : '=') + (v ? d1(Math.abs(v)) : ''))(r1(r1(a.wat) - r1(b.wat)));
+  const sm = t => t ? `<small class="of"> ${t}</small>` : '', dh = dp(a.hab, b.hab);
+  const hero = `<section class="pcard lit"><div class="fnav"><button class="wbt" data-act="stm" data-v="${stOff - 1}" aria-label="Mese precedente"${iso(a.first) > start ? '' : ' disabled'}>${svg('left')}</button><p><b>${cap(mn(a))} ${y}</b><span>${stOff ? 'mese intero' : a.l.length ? 'fino a ieri' : 'appena iniziato'}</span></p><button class="wbt" data-act="stm" data-v="${stOff + 1}" aria-label="Mese successivo"${stOff < 0 ? '' : ' disabled'}>${svg('right')}</button></div>
+    <p class="fpat"><span>Abitudini completate</span><b>${a.hab === null ? '—' : Math.round(a.hab * 100) + '<small>%</small>'}</b><em>${!dh ? `Nessun dato di ${mn(b)} da confrontare` : dh === '=' ? `Come ${am(b)}` : `${dh} punti rispetto ${am(b)}`}</em></p></section>`;
+  const kpis = [[pc(a.tr) + sm(dp(a.tr, b.tr)), 'allenamenti'], [(a.wat === null ? '—' : d1(a.wat)) + sm(dw), 'bicchieri/giorno'], [pc(a.pri) + sm(dp(a.pri, b.pri)), 'priorità fatte']];
+  // Mesi: due barre per voce, questo mese sopra e quello prima sotto
+  const row = (n, x, z, tx, dt) => `<li><span>${esc(n)}</span><div><i style="transform:scaleX(${Math.min(1, x || 0).toFixed(3)})"></i><i class="pv" style="transform:scaleX(${Math.min(1, z || 0).toFixed(3)})"></i></div><b>${x === null ? '—' : tx}</b><em>${dt}</em></li>`;
+  const wg = v => v === null ? null : v / WATER.goal;
+  const mesi = `<p class="cleg2"><span><i></i>${mn(a)}</span><span><i class="pv"></i>${mn(b)}</span></p><ul class="cmp">${HAB.map(([k, l], i) => k === 'allen' ? '' : row(shortHab(k, l), a.one[i], b.one[i], pc(a.one[i]), dp(a.one[i], b.one[i]))).join('')}${row('Allenamenti', a.tr, b.tr, pc(a.tr), dp(a.tr, b.tr))}${row('Acqua', wg(a.wat), wg(b.wat), pc(wg(a.wat)), dp(wg(a.wat), wg(b.wat)))}${row('Priorità', a.pri, b.pri, pc(a.pri), dp(a.pri, b.pri))}</ul>`;
+  // Anno: una riga per mese, un quadratino per giorno; toccando la riga si apre quel mese
+  const yd = Object.keys(S.days).filter(ds => ds.slice(0, 4) === String(y) && ds >= start && ds < today && countDay(ds) > 0), full = yd.filter(ds => pctDay(ds) === 1).length, cm = now.getFullYear() * 12 + now.getMonth();
+  const anno = `<p class="trsum"><b>${y}</b>: ${yd.length} ${yd.length === 1 ? 'giorno segnato' : 'giorni segnati'}, ${full} con tutto fatto</p><div class="yr">${MM.map((m, i) => {
+    const off = y * 12 + i - cm, nd = new Date(y, i + 1, 0).getDate(), dis = off > 0 || iso(new Date(y, i + 1, 0)) < start;
+    return `<button data-act="stm" data-v="${off}" aria-pressed="${off === stOff}" aria-label="${cap(m)} ${y}"${dis ? ' disabled' : ''}><span>${m.slice(0, 3)}</span>${[...Array(31)].map((_, j) => {
+      if (j >= nd) return '<i class="x"></i>';
+      const ds = iso(new Date(y, i, j + 1)); return ds > today || ds < start ? '<i class="no"></i>' : `<i${ds === today ? ' class="td"' : ''} style="--p:${pctDay(ds).toFixed(2)}"></i>`; }).join('')}</button>`;
+  }).join('')}</div><p class="hint">Ogni quadratino è un giorno: più è acceso, più abitudini hai fatto.</p>`;
+  // Tempo: ore in agenda a settimana, per area
+  const md = monthInfo(stOff).days.filter(d => iso(d) >= start), hr = md.map(areaHours), wks = md.length / 7;
+  const tm = Object.entries(AREE).map(([k, n]) => [n, wks ? hr.reduce((s, x) => s + (x.by[k] || 0), 0) / wks : 0]).filter(x => x[1] >= .05).sort((x, z) => z[1] - x[1]);
+  const tempo = tm.length ? `${hbars(tm, tm[0][1], v => (v < 10 ? d1(v) : Math.round(v)) + ' h')}<p class="hint">Ore a settimana in agenda ${am(a)}, impegni fissi compresi. Sono previste, non misurate.</p>` : '<p class="sub">Nessun impegno con un orario in questo mese.</p>';
+  // Priorità: giorni della settimana, ultime 12 settimane
+  const p84 = Object.keys(S.days).filter(ds => ds < today && ds >= iso(addD(now, -84)) && prioOf(ds).of), pm = a.l.map(prioOf).filter(x => x.of);
+  const prio = `<p class="trsum">${pm.length ? `${cap(am(a))}: <b>${pm.reduce((s, x) => s + x.n, 0)} su ${pm.reduce((s, x) => s + x.of, 0)}</b>, tutte in ${pm.filter(x => x.n === x.of).length} giorni su ${pm.length}` : `${cap(am(a))} nessuna priorità scritta`}</p>${p84.length >= 7 ? hbars([1, 2, 3, 4, 5, 6, 0].map(g => [GS[g], (v => v === null ? null : v * 100)(prioRate(p84.filter(ds => parse(ds).getDay() === g)))]), 100, v => Math.round(v) + '%') + '<p class="hint">Quante ne completi, ultime 12 settimane.</p>' : `<p class="sub">Il grafico compare dopo 7 giorni con le priorità scritte: per ora ${p84.length}.</p>`}`;
+  // Carico: abitudini nei giorni leggeri, medi e pieni (tre gruppi uguali, ultimi 90 giorni)
+  const c90 = [...Array(90)].map((_, i) => addD(now, i - 90)).filter(d => iso(d) >= start).map(d => ({ h: areaHours(d).all, v: pctDay(iso(d)) })).sort((x, z) => x.h - z.h), t3 = Math.floor(c90.length / 3);
+  const gr = [c90.slice(0, t3), c90.slice(t3, c90.length - t3), c90.slice(c90.length - t3)], gv = gr.map(g => avgOf(g.map(x => x.v))), gh = gr.map(g => avgOf(g.map(x => x.h))), df = Math.round((gv[2] - gv[0]) * 100);
+  const carico = c90.length >= 21 && gh[2] - gh[0] >= 1 ? `<p class="trsum">${Math.abs(df) < 5 ? 'Gli impegni <b>non cambiano</b> le tue abitudini' : `Nei giorni pieni completi <b>${Math.abs(df)} punti in ${df < 0 ? 'meno' : 'più'}</b>`}</p>${hbars(['Leggeri', 'Medi', 'Pieni'].map((n, i) => [`${n}, ${Math.round(gh[i])} h`, gv[i] * 100]), 100, v => Math.round(v) + '%')}<p class="hint">Abitudini completate in base alle ore in agenda, ultimi 90 giorni.</p>` : `<p class="sub">Servono almeno 21 giorni, alcuni leggeri e altri pieni: per ora ${c90.length}.</p>`;
+  return onePage('ofi ost', hero, kpis, [['Mesi', `${cap(mn(a))} e ${mn(b)} a confronto`, mesi], ['Anno', 'Il tuo anno', anno], ['Tempo', 'Dove va il tempo', tempo], ['Priorità', 'Le tue priorità', prio], ['Carico', 'Giorni leggeri e giorni pieni', carico]]);
 }
 function waterPage() {
   const now = new Date(), today = iso(now), w = waterOf(today), G = WATER.goal;
@@ -1490,11 +1540,6 @@ function panelBody(p) {
     const { first, mk } = monthInfo(), goals = Object.entries(S.goals).filter(([, g]) => g.month === mk);
     return [`Obiettivi di ${MM[first.getMonth()]}`, `${goals.length ? '<ul class="goals">' + goals.map(([id, g]) => `<li class="${g.done ? 'done' : ''}"><button class="chk${g.done ? ' on' : ''}" data-act="gdone" data-id="${id}" aria-label="Obiettivo raggiunto" aria-pressed="${!!g.done}"></button><span class="tt">${esc(g.title)}</span><button class="mini" data-act="gdel" data-id="${id}" aria-label="Elimina obiettivo">×</button></li>`).join('') + '</ul>' : '<p class="empty">Scegli uno o due obiettivi per questo mese, non di più.</p>'}
       <form data-form="goal" data-m="${mk}"><div class="row"><input name="title" placeholder="3 allenamenti a settimana" required aria-label="Nuovo obiettivo"><select name="area" aria-label="Area">${areaOpts('sport')}</select><button class="primary">Aggiungi</button></div></form>`];
-  }
-  if (p === 'stats') {
-    const { first, days } = monthInfo(), st = habitStats(days);
-    return [`Statistiche di ${MM[first.getMonth()]}`, `<ul class="stl">${st.map(s => `<li><div class="stt"><b>${esc(s.l)}</b><span>${s.pct}%</span></div><div class="stb"><i style="width:${s.pct}%"></i></div>
-      <small>${s.n} giorni su ${s.of} · serie più lunga: ${s.best} ${s.best === 1 ? 'giorno' : 'giorni'}</small></li>`).join('')}</ul>`];
   }
   if (p === 'fixed') {
     return ['Impegni fissi', `<ul class="ag">${fixedSummary().map(([n, w, t]) => `<li><span class="tm" style="white-space:normal;font-size:13px">${esc(w)}</span><span class="dot"></span><span class="tt">${esc(n)}${t ? `<small class="why">${esc(t)}</small>` : ''}</span><span></span></li>`).join('')}</ul>
@@ -1737,7 +1782,7 @@ function panelSub(p) {
     case 'someday': { const n = Object.values(S.tasks).filter(t => !t.date && !t.done).length; return n === 1 ? '1 da fare' : `${n} da fare`; }
     case 'review': return 'Domenica, 15 minuti';
     case 'day': { const sd = parse(selDay || ds); return dayCount(sd); }
-    case 'deadlines': case 'stats': return cap(MM[first.getMonth()]) + ' ' + first.getFullYear();
+    case 'deadlines': return cap(MM[first.getMonth()]) + ' ' + first.getFullYear();
     case 'goals': { const g = Object.values(S.goals).filter(x => x.month === mk); return g.length ? `${g.filter(x => x.done).length} di ${g.length} raggiunti` : cap(MM[first.getMonth()]); }
     case 'fixed': return 'Da config.js';
     case 'menu': return 'Versione ' + VERSION;
@@ -1747,7 +1792,7 @@ function panelSub(p) {
   }
 }
 function openSheet(s) {
-  if (s.kind === 'panel' && PAGES[s.p]) { s = { kind: 'page', p: s.p }; waterSel = ''; waterRange = '7'; habSel = habDay = habWeek = trWeek = trDay = ''; pgTab = 0; }
+  if (s.kind === 'panel' && PAGES[s.p]) { s = { kind: 'page', p: s.p }; waterSel = ''; waterRange = '7'; habSel = habDay = habWeek = trWeek = trDay = ''; pgTab = 0; stOff = Math.min(0, monthOff); }
   if (sheet?.kind === 'page' && s.kind !== 'page') s.back = sheet.p;
   sheet = s; render(true);
   if (s.kind === 'page') app.querySelector('.page [data-act=close]')?.focus({ preventScroll: true });
@@ -1925,6 +1970,7 @@ app.addEventListener('click', async e => {
   else if (a === 'finfaceon') finFaceOn();
   else if (a === 'finfaceno') finShow(FL.d);
   else if (a === 'finusepw') { FL.run++; Object.assign(FL, { st: 'password', busy: false, err: '' }); render(true); }
+  else if (a === 'stm') { stOff = +b.dataset.v; render(true); }
   else if (a === 'finm') { FL.m = +b.dataset.v; render(true); }
   else if (a === 'finser') { FL.serie = b.dataset.v; render(true); }
   else if (a === 'pinkey') pinKey(b.dataset.v);

@@ -62,6 +62,8 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   (nel giorno di riposo la spunta vuol dire "piano rispettato"), non quelli saltati con ⋯; i facoltativi non rompono il piano.
   Un pannello aperto da una schermata ci torna chiudendosi (`sheet.back`, `sheetBack`). Gli altri widget usano ancora i pannelli;
   candidato: Obiettivi.
+  **Statistiche** (`statsPage`, dal livello Mese, al posto del vecchio pannello): un mese (`stOff`) confrontato con quello prima, poi Mesi, Anno (un quadratino
+  per giorno), Tempo (ore *previste* per area, `areaHours` su `dayPlan`), Priorità, Carico (abitudini nei giorni leggeri e pieni). Umore e puntualità: scartati dall'utente.
   I livelli cambiano con `location.replace`, così non riempiono la cronologia.
   **Ogni schermata sta in una visuale senza scorrere** (`onePage`, richiesta dell'utente): comandi in alto, tre numeri, poi un grafico
   alla volta scelto con i pulsanti (`pgTab`); sul computer i grafici sono tutti visibili. In Abitudini, toccando un giorno del

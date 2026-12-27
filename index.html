@@ -489,6 +489,17 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 .tl{display:flex;align-items:center;gap:8px;flex:1 1 140px;color:var(--mut);white-space:nowrap}
 .cb{display:flex;align-items:center;gap:10px;margin:6px 0 12px;color:var(--mut)}
 .cb input{width:20px;min-height:20px;accent-color:var(--solid)}
+/* Statistiche */
+.ost .fpat b{font-size:50px}.ost .k3 .of{font-size:15px}
+.cleg2{flex:none;display:flex;gap:16px;margin:0 0 4px;font-size:12.5px;color:var(--mut)}.cleg2 span{display:flex;align-items:center;gap:6px}.cleg2 i{width:12px;height:8px;border-radius:3px;background:var(--solid)}.pv{opacity:.42}
+.cmp{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-evenly}.cmp li{display:grid;grid-template-columns:6.4em 1fr 40px 30px;gap:8px;align-items:center;font-size:13.5px}.cmp li>span{color:var(--mut)}.cmp div{display:grid;gap:2px}.cmp i{display:block;height:7px;border-radius:0 3px 3px 0;background:var(--solid);transform-origin:left;transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.cmp b{text-align:right;font:700 18px/1 var(--cond)}.cmp em{text-align:right;font-style:normal;font-size:12.5px;color:var(--tit)}
+.yr{flex:1;min-height:0;display:flex;flex-direction:column;gap:1px}.yr button{flex:1;min-height:0;display:grid;grid-template-columns:26px repeat(31,minmax(0,1fr));gap:1.5px;align-items:center;padding:1px 3px;border:0;border-radius:6px;background:none;color:var(--mut);cursor:pointer}.yr span{font-size:11px;text-align:left}
+.yr i{height:100%;max-height:15px;border-radius:2.5px;background:color-mix(in srgb,var(--solid) calc(var(--p,0) * 100%),var(--cell))}.yr .no{background:none;box-shadow:inset 0 0 0 1px var(--line)}.yr .x{background:none}.yr .td{box-shadow:0 0 0 1.5px var(--ring)}
+.yr [aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--ring);color:var(--num)}.yr button:disabled{cursor:default}
+@media (max-height:719px){.cmp{gap:9px}.yr button{flex:none;height:22px}}
+@media (min-width:1000px){.ost .opr{grid-template-rows:repeat(26,minmax(0,1fr));grid-auto-rows:auto;row-gap:0}.ost .ch.ch{grid-column:2;margin-bottom:14px;padding:12px 14px}.ost .ch[data-key=ch0]{grid-area:1/1/13/2}.ost .ch[data-key=ch1]{grid-area:13/1/27/2;margin-bottom:0}.ost .ch[data-key=ch2]{grid-row:1/9}.ost .ch[data-key=ch3]{grid-row:9/19}.ost .opr .ch[data-key=ch4]:last-child:nth-child(even){grid-area:19/2/27/3;margin-bottom:0}
+  .ost .ch h2{margin-bottom:4px;flex:none}.ost .ch .hint{margin-top:4px}.ost .ch .hbs li{min-height:18px}.ost .yr button{flex:1;height:auto}.ost .cmp{gap:0}}
 /* "Si ripete": pulsante che apre le opzioni; acceso = solo contorno d'oro */
 .ript{display:flex;align-items:center;justify-content:center;gap:9px;min-height:46px;margin:4px 0 12px;border:1px solid var(--line);border-radius:14px;background:var(--glass-hi);font-weight:600;cursor:pointer}.ript svg{width:19px;height:19px}
 .ript input,.ripd input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}.ript:has(:checked){color:var(--num);border-color:var(--ring);box-shadow:inset 0 0 0 .5px var(--ring)}.ript:has(:focus-visible),.ripd label:has(:focus-visible) span{outline:2px solid var(--solid);outline-offset:2px}
@@ -581,8 +592,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-27.1"></script>
+<script src="config.js?v=2026-12-27.2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-27.1"></script>
+<script src="app.js?v=2026-12-27.2"></script>
 </body>
 </html>
