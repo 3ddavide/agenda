@@ -9,8 +9,8 @@ non dare per scontato che conosca la programmazione e spiega cosa stai per fare 
 - `index.html`: la pagina (struttura e stile). Nessun build step, nessun framework.
 - `app.js`: tutta la logica (livelli Giorno / Settimana / Mese a widget, pannelli, login, salvataggio).
 - `config.js`: la settimana tipo dell'utente (abitudini, orari università, allenamenti,
-  impegni ricorrenti) più URL e chiave anon di Supabase. **Per cambiare orari o abitudini
-  si modifica solo questo file.**
+  impegni ricorrenti) più URL e chiave anon di Supabase. Gli orari qui sono quelli di partenza: l'utente li cambia
+  dentro l'agenda (tabella `settings`). Le abitudini si cambiano solo in questo file.
 - `supabase/schema.sql`: tabelle `days`, `tasks`, `goals` con Row Level Security
   (ogni utente vede solo le proprie righe).
 - `icon.png` (180 px, schermata Home dell'iPhone), `icon-192.png` e `icon-512.png` (installazione come app
@@ -89,7 +89,12 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   segno per attività inserita (`dayMarks`: pallino = impegno, lineetta = scadenza aperta, max 4
   e poi "+"; gli impegni fissi non contano; gli impegni su più giorni sono invece una lineetta arrotondata
   in fondo a ogni casella, staccata dalle vicine e sempre alla stessa altezza, `spanLanes`/`spanBars`, al massimo 2 corsie), tocco = pannello del giorno), Scadenze (del mese + in arrivo), Obiettivi
-  (spuntabili), Statistiche (barre per abitudine), Impegni fissi (riassunto da config.js).
+  (spuntabili), Statistiche (barre per abitudine), Orari e vacanze (prossima festa o vacanza e impegni fissi).
+- **Orari e vacanze** (`orariView`, tappa 4, 27/12/2026): università con orari diversi per giorno, allenamenti, impegni fissi (anche ogni N settimane),
+  vacanze (con "sospendi anche gli allenamenti"), feste nazionali calcolate (`festa`, `pasqua`; 4 ottobre dal 2026). Feste e vacanze tolgono università e impegni con `off`;
+  gli allenamenti restano. Ogni cambio di orario ha una data "vale dal" (`setOrari`, `orari(ds)`): **il passato e le statistiche non cambiano mai**.
+  "Si ripete" ha "Salta festività e vacanze": le righe restano in `tasks`, ma quelle non fatte che cadono in un giorno libero sono nascoste (`nascosta`):
+  nelle viste usare `attive()`, non `Object.entries(S.tasks)`. L'università si può saltare un solo giorno con ⋯ (`fx.uni`). Prove: `_prova/build-orari.py` → `orari.html`.
 - **Pannelli** (`sheetView`, `panelBody`, `panelSub`): si fermano sotto il selettore, che
   resta visibile; si chiudono con ✕, tocco fuori, Esc, trascinando in giù; cambiare livello
   li chiude. Animazioni spente con "Riduci movimento".
@@ -127,7 +132,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   - **15:00 e 20:30** acqua: bicchieri bevuti e ritmo (stesso calcolo di `waterPage`); niente se l'obiettivo è raggiunto;
   - **9:00** scadenze che cadono tra 3 giorni;
   - **un'ora prima** delle attività con un orario inserite a mano (mai università, laboratorio, allenamenti fissi).
-- La funzione legge gli orari fissi da `config.js` pubblicato (come testo, con JSON5: mai eseguito) e contiene una **copia identica**
+- La funzione legge gli orari dalla tabella `settings` e, dove manca, da `config.js` pubblicato (come testo, con JSON5: mai eseguito) e contiene una **copia identica**
   di `dayPlan` e funzioni collegate: se cambiano in `app.js` vanno ricopiate in `index.ts` e la funzione va ripubblicata.
   Controllo: `_prova/build-notifiche.sh` → `notifiche.html` (`avvia()`, `F.chiama(ora)`) esegue la funzione vera con dati finti.
 - Nell'app: nelle Impostazioni (⋯) "Attiva promemoria" (con un pallino sul ⋯ finché non
@@ -171,6 +176,8 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   ai dati online. Mai scrivere su Supabase saltando `put`/`putMany`. "Esci" avvisa se ci sono modifiche in attesa.
 - **Backup**: "Ripristina backup" nelle Impostazioni (`bkRead`, `bkView`, `bkGo`): file controllato campo per campo, si recupera ciò che manca o si riporta indietro
   ciò che è diverso; non cancella mai niente. Prove: `_prova/build-dati.py` → `dati-prove.html` (rete che cade, due dispositivi) e `dati-funzioni.html`.
+- `settings` (chiave `user_id` + `id`, `migrazione_orari.sql`): `data` JSON controllato da `setClean`. Id: `o-AAAAMMGG` settimana tipo intera da quel giorno
+  (`uni`, `train`, `rec`), `v-…` vacanza, `r-rip-<serie>` serie che salta feste e vacanze. Se la tabella manca (`setOk` falso) valgono gli orari di `config.js`.
 - `goals`: obiettivi del mese con `month` ("AAAA-MM").
 - `fin_summary` (chiave `user_id`, `migrazione_finanze.sql`): riassunto cifrato delle finanze (`data`, `iv`, `salt`, `iter`), illeggibile senza password.
 - `push_subs` (chiave `endpoint`): iscrizioni alle notifiche push del telefono
@@ -181,7 +188,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   Recupero una tantum (`recoverLocal` in `loadAll`, segno `agenda-recupero-1`): al primo collegamento
   riuscito carica online ciò che il dispositivo ha e il database no (giorni: abitudini unite).
 - Gli impegni fissi (università, laboratorio, allenamenti, pulizia camera) NON sono nel
-  database: vengono calcolati da `config.js` ogni volta che si apre l'app.
+  database: vengono calcolati da `settings` o `config.js` ogni volta che si apre l'app.
 - Riorganizzazione (`dayPlan` in `app.js`), solo calcolata e mai salvata:
   - impegni su più giorni (`lastDay`, `onDay`): compaiono in ogni giorno; occupano dal `time` del
     primo giorno a fine giornata, i giorni in mezzo per intero, l'ultimo fino a `end_time`; sono "in

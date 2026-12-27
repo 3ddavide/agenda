@@ -10,7 +10,8 @@
 //   { "mode": "test" }  dal pulsante "Invia notifica di prova", con il login dell'utente: manda quella
 //                       della sera. Con "kind": "acqua" manda quella dell'acqua.
 //
-// Orari fissi, abitudini e obiettivo d'acqua si leggono da config.js pubblicato sul sito.
+// Abitudini e obiettivo d'acqua si leggono da config.js pubblicato sul sito; orari, feste e vacanze dalla
+// tabella settings (finché è vuota valgono gli orari di config.js).
 //
 // Segreti necessari (Supabase → Edge Functions → Secrets):
 //   VAPID_PRIVATE_KEY   chiave privata VAPID (mai nel repository).
@@ -108,7 +109,7 @@ async function sendPush(sub: Sub, { ttl, urgent, ...message }) {
 }
 
 // ===== INIZIO PARTE PROVATA (JavaScript semplice: _prova/notifiche.html la esegue nel browser) =====
-// Calcolo della giornata: COPIA IDENTICA da app.js (dayPlan e funzioni collegate), generata il 25/12/2026.
+// Calcolo della giornata: COPIA IDENTICA da app.js (dayPlan e funzioni collegate), generata il 27/12/2026.
 // Se cambi quella parte in app.js, va ricopiata qui: _prova/notifiche.html controlla che i risultati coincidano.
 function makePlan(C, S) {
   const TRAIN = C.training || {}, UNI = C.uni || { days: [], start: '', end: '' }, REC = C.recurring || [];
@@ -121,16 +122,43 @@ function makePlan(C, S) {
   const toMin = s => { const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
   const toHM = n => pad(Math.floor(n / 60)) + ':' + pad(n % 60);
   const overlaps = (a, b) => a.rs < b.re && b.rs < a.re;
-  const plan = w => TRAIN[w] || { name: 'Riposo', t: null };
-  const isRest = w => !plan(w).t;
+
+  // ---------- Orari, feste e vacanze (S.settings) ----------
+  // "o-AAAAMMGG" = settimana tipo valida da quel giorno (prima vale config.js), così cambiare gli orari non cambia il passato.
+  // "v-…" = vacanza. "r-<serie>" = impegno che si ripete ma salta feste e vacanze.
+  const BASE = { uni: Object.fromEntries(UNI.days.map(w => [w, [UNI.start, UNI.end]])), train: Object.fromEntries(Object.entries(TRAIN).filter(([, p]) => p.t)), rec: REC.map(r => ({ id: r.name, off: r.area === 'uni', ...r })) };
+  const setOf = pre => Object.entries(S.settings || {}).filter(([k, v]) => k.startsWith(pre) && v);
+  function orari(ds) { let b = null; for (const [, v] of setOf('o-')) if (v.dal <= ds && (!b || v.dal > b.dal)) b = v; return b || BASE; }
+  function pasqua(y) {   // calcolo gregoriano
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
+    const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
+    return new Date(y, Math.floor(n / 31) - 1, n % 31 + 1);
+  }
+  const FESTE = { '01-01': 'Capodanno', '01-06': 'Epifania', '04-25': 'Liberazione', '05-01': 'Festa del lavoro', '06-02': 'Festa della Repubblica', '08-15': 'Ferragosto', '11-01': 'Ognissanti', '12-08': 'Immacolata', '12-25': 'Natale', '12-26': 'Santo Stefano' };
+  function festa(ds) {
+    const y = +ds.slice(0, 4), md = ds.slice(5);
+    if (md === '10-04' && y >= 2026) return 'San Francesco';   // di nuovo festa nazionale dal 2026
+    if (md > '03-20' && md < '04-28') { const p = pasqua(y); if (ds === iso(p)) return 'Pasqua'; if (ds === iso(addD(p, 1))) return 'Pasquetta'; }
+    return FESTE[md] || '';
+  }
+  // Giorno di festa o vacanza: { n: nome, allen: true se sono sospesi anche gli allenamenti }, altrimenti null.
+  function libero(ds) {
+    const v = setOf('v-').map(x => x[1]).filter(v => v.from <= ds && ds <= v.to), n = festa(ds) || v[0]?.name;
+    return n ? { n, allen: v.some(x => x.allen) } : null;
+  }
+  const serieOf = id => (id.match(/^(?:rem-)?(rip-[a-z0-9]+)-\d{8}$/) || [])[1] || '';
+  const saltaFeste = id => { const g = serieOf(id); return !!g && !!S.settings?.['r-' + g]; };
+  const nascosta = (id, t) => !t.done && !!t.date && saltaFeste(id) && !!libero(t.date);
+  const attive = () => Object.entries(S.tasks).filter(([id, t]) => !nascosta(id, t));   // senza le volte che cadono in feste e vacanze
 
   function recurringOn(d) {
-    const ds = iso(d), w = d.getDay(), out = [];
-    for (const r of REC) {
+    const ds = iso(d), w = d.getDay(), out = [], lib = libero(ds);
+    for (const r of orari(ds).rec) {
       if (r.from && ds < r.from) continue;
       if (r.to && ds > r.to) continue;
+      if (r.off && lib) continue;
       let hit = false;
-      if (r.weekdays) hit = r.weekdays.includes(w);
+      if (r.weekdays) hit = r.weekdays.includes(w) && (!(r.every > 1) || Math.round((monday(d) - monday(parse(r.anchor))) / 6048e5) % r.every === 0);
       else if (r.everyDays && r.anchor) { const gap = Math.round((parse(ds) - parse(r.anchor)) / 864e5); hit = gap >= 0 && gap % r.everyDays === 0; }
       if (!hit) continue;
       const x = { t: r.t || '', e: r.end || '', n: r.name, a: r.area || 'pers', fx: 1, mv: !!r.move, k: 'rec:' + (r.id || r.name) };
@@ -155,11 +183,11 @@ function makePlan(C, S) {
   }
   // Impegni fissi del giorno. rs / re = inizio e fine in minuti (servono per le sovrapposizioni).
   function fixed(d) {
-    const w = d.getDay(), out = [], uni = UNI.days.includes(w);
-    if (uni) out.push({ t: UNI.start, n: 'Arrivo in università', a: 'uni', fx: 1, uni: 1, ...(UNI.start && UNI.end ? { rs: toMin(UNI.start), re: toMin(UNI.end) } : {}) });
+    const ds = iso(d), w = d.getDay(), out = [], O = orari(ds), lib = libero(ds), uni = !lib && O.uni[w], p = !lib?.allen && O.train[w];
+    if (uni) out.push(override({ t: uni[0], n: 'Arrivo in università', a: 'uni', fx: 1, uni: 1, k: 'uni', rs: toMin(uni[0]), re: toMin(uni[1]) }, ds));
     out.push(...recurringOn(d));
-    if (!isRest(w)) { const p = plan(w), s = toMin(p.t); out.push(override({ t: p.t, n: p.name, a: 'sport', fx: 1, train: 1, k: 'train', mv: p.move !== false, rs: s, re: s + (p.dur || PL.trainingDur) }, iso(d))); }
-    if (uni) out.push({ t: UNI.end, n: 'Rientro a casa', a: 'pers', fx: 1, uni: 1 });
+    if (p && p.t) { const s = toMin(p.t); out.push(override({ t: p.t, n: p.name, a: 'sport', fx: 1, train: 1, k: 'train', mv: p.move !== false, rs: s, re: s + (p.dur || PL.trainingDur) }, ds)); }
+    if (uni) out.push({ t: uni[1], n: 'Rientro a casa', a: 'pers', fx: 1, uni: 1 });
     return out;
   }
   // Impegni su più giorni: da `date` a `endDate` (le scadenze restano di un giorno solo).
@@ -171,7 +199,7 @@ function makePlan(C, S) {
   const onDay = (t, ds) => !!t.date && t.date <= ds && ds <= lastDay(t);
   const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
   function tasksOn(ds) {
-    return Object.entries(S.tasks).filter(([, t]) => onDay(t, ds)).map(([id, t]) => {
+    return attive().filter(([, t]) => onDay(t, ds)).map(([id, t]) => {
       if (isRem(id)) return { id, t: '', e: '', n: t.title, a: t.area || 'pers', rem: 1 };
       const x = { id, t: t.time || '', e: t.end || '', n: t.title, a: t.area || 'pers', done: !!t.done, dl: !!t.dl };
       const end = lastDay(t);
@@ -242,7 +270,7 @@ function makePlan(C, S) {
     // Le attività di area Università si fanno lì: non sono in conflitto con l'università.
     const outside = busy.filter(x => x.a !== 'uni');
     const arrivo = fx.find(x => x.uni && x.rs != null), rientro = fx.find(x => x.uni && x.rs == null);
-    if (arrivo) fitUni(arrivo, outside);
+    if (arrivo && !arrivo.skip) fitUni(arrivo, outside);
     // 1) Impegni fissi non spostabili (università, laboratorio): restano, ma segnalati.
     for (const x of fx) if (x.rs != null && !x.mv && !x.skip) {
       const c = (x.uni ? outside : busy).filter(b => overlaps(x, b));
@@ -265,7 +293,7 @@ function makePlan(C, S) {
     if (arrivo && rientro) fitReturn(rientro, arrivo, fx, busy);
     return [...fx.filter(x => !x.gone), ...tasks].sort((a, b) => (b.rem || 0) - (a.rem || 0) || (a.t || '99').localeCompare(b.t || '99'));
   }
-  return { dayPlan, iso, parse, addD, monday, isRem };
+  return { dayPlan, iso, parse, addD, monday, isRem, libero, attive };
 }
 
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -281,6 +309,8 @@ function msgSera(C, S, today) {
   const plan = P.dayPlan(dom).filter(x => !x.skip && !x.done && !(x.uni && x.rs == null));
   const nome = x => (x.t ? x.t + ' ' : '') + (x.uni ? 'Università' : x.n) + (x.span ? ` (${x.span.split(' · ')[0].toLowerCase()})` : '');
   const righe = [], cose = plan.filter(x => !x.dl && !x.rem), scad = plan.filter(x => x.dl), rem = plan.filter(x => x.rem);
+  const lib = P.libero(tomorrow);
+  if (lib) righe.push(lib.n);
   righe.push(cose.length ? elenco(cose.map(nome), 5) : 'Nessun impegno: giornata libera');
   if (scad.length) righe.push('Scade: ' + elenco(scad.map(x => x.n + (x.t ? ' alle ' + x.t : '')), 3));
   if (rem.length) righe.push('Da ricordare: ' + elenco(rem.map(x => x.n), 3));
@@ -357,14 +387,17 @@ async function loadConfig() {
 }
 async function loadData(db, userId: string, today: string) {
   const from = new Date(Date.parse(today) - 7 * 864e5).toISOString().slice(0, 10);
-  const [d, t] = await Promise.all([
+  const [d, t, o] = await Promise.all([
     db.from('days').select('date,h,top,fx').eq('user_id', userId).gte('date', from),
     db.from('tasks').select('id,title,date,time,end_time,end_date,area,dl,done').eq('user_id', userId)
       .not('date', 'is', null).or(`done.eq.false,date.gte.${from},end_date.gte.${from}`),
+    db.from('settings').select('id,data').eq('user_id', userId),
   ]);
   if (d.error) throw d.error;
   if (t.error) throw t.error;
+  if (o.error && !['42P01', 'PGRST205'].includes(o.error.code)) throw o.error;   // tabella non ancora creata: valgono gli orari di config.js
   return {
+    settings: Object.fromEntries((o.data || []).map(r => [r.id, r.data])),
     days: Object.fromEntries(d.data.map(r => [r.date, r])),
     tasks: Object.fromEntries(t.data.map(r => [r.id, { title: r.title, date: r.date, time: r.time || '', end: r.end_time || '', endDate: r.end_date || '', area: r.area, dl: r.dl, done: r.done }])),
   };
@@ -407,6 +440,7 @@ Deno.serve(async req => {
     let msgs;
     try {
       const S = await loadData(db, userId, today);
+      S.tasks = Object.fromEntries(makePlan(C, S).attive());   // via le volte che cadono in feste e vacanze
       msgs = input.mode === 'cron' ? daInviare(C, S, today, hhmm) : [crea(input.kind === 'acqua' ? 'acqua' : 'sera', C, S, today, hhmm)].filter(Boolean);
     } catch (e) { errors.push(String(e?.message ?? e)); continue; }
     for (const msg of msgs) for (const sub of subs as Sub[]) {

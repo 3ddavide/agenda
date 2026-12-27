@@ -98,6 +98,22 @@ drop policy if exists "solo le mie finanze" on public.fin_summary;
 create policy "solo le mie finanze" on public.fin_summary
   for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 
+-- Orari, vacanze e serie che saltano le feste
+create table if not exists public.settings (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  id text not null,
+  data jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+alter table public.settings enable row level security;
+revoke all on table public.settings from anon;
+grant select, insert, update, delete on table public.settings to authenticated;
+grant select on table public.settings to service_role;   -- la legge la funzione delle notifiche
+drop policy if exists "solo le mie impostazioni" on public.settings;
+create policy "solo le mie impostazioni" on public.settings
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
 -- Aggiorna updated_at quando cambi un giorno
 create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
 begin new.updated_at = now(); return new; end $$;

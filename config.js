@@ -24,6 +24,9 @@ window.AGENDA_CONFIG = {
   // Acqua: goal = bicchieri al giorno, ml = quanto contiene un bicchiere.
   water: { goal: 8, ml: 250 },
 
+  // DA QUI IN GIÙ (università, allenamenti, ricorrenti) sono gli orari DI PARTENZA: valgono finché non li cambi
+  // dentro l'agenda (Mese → Orari e vacanze). Da quel giorno in poi vale ciò che hai scritto lì.
+
   // Università: giorni (0 = domenica, 1 = lunedì … 6 = sabato) e orari.
   uni: { days: [1, 2, 3, 4, 5], start: "09:00", end: "20:00" },
 

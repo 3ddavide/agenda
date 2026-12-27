@@ -141,6 +141,9 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .wbt svg{width:19px;height:19px}.wbt.plus{background:var(--solid);color:var(--onsolid)}.wbt:active{transform:scale(.88)}.wbt:disabled{opacity:.45;cursor:default}
 .rgl li{border-bottom:1px solid var(--line)}
 .rgl button{width:100%;display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;padding:11px 0;border:0;background:none;text-align:left;cursor:pointer}
+.orl li{border-bottom:1px solid var(--line)}.orl button{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;min-height:52px;padding:8px 0;border:0;background:none;color:var(--ink);text-align:left;cursor:pointer}
+.orl .rn{font-weight:600}.orl small{display:block;margin-top:1px;font-weight:400;font-size:12.5px;color:var(--mut)}.orl button>svg{width:17px;height:17px;color:var(--faint)}
+.ort{display:grid;grid-template-columns:2.4em minmax(0,1fr) minmax(0,1fr) 44px;gap:6px 8px;align-items:center;margin:10px 0}.ort.tr{grid-template-columns:2.4em minmax(0,1.25fr) minmax(0,1fr) 44px}.ort b{font-weight:600;color:var(--mut)}.ort input{min-width:0;padding:8px 9px}.ort .mini{min-width:44px;min-height:44px}
 .rgl .rn{font-weight:600}.rgl .num{font-size:22px}.rgl .stb{grid-column:1/-1;margin:0}
 /* Grafici */
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -578,8 +581,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-27.5"></script>
+<script src="config.js?v=2026-12-27.6"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-27.5"></script>
+<script src="app.js?v=2026-12-27.6"></script>
 </body>
 </html>

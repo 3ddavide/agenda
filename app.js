@@ -22,10 +22,9 @@ const PL = { from: '07:00', to: '22:30', step: 15, trainingDur: 90, defaultDur: 
 const toMin = s => { const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
 const toHM = n => pad(Math.floor(n / 60)) + ':' + pad(n % 60);
 const overlaps = (a, b) => a.rs < b.re && b.rs < a.re;
-const plan = w => TRAIN[w] || { name: 'Riposo', t: null };
-const isRest = w => !plan(w).t;
 
-const S = { days: {}, tasks: {}, goals: {} };
+const S = { days: {}, tasks: {}, goals: {}, settings: {} };
+let setOk = true;   // la tabella settings esiste?
 let sb = null, user = null, weekOff = 0, monthOff = 0, selDay = null, pending = false, lastDel = null, signup = false;
 let sheet = null;   // modulo aperto: { kind: 'task', id } oppure { kind: 'fx', ds, k }
 let pushState = 'unknown';   // promemoria: unknown | unsupported | denied | off | on
@@ -33,18 +32,19 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-27.5';
+const VERSION = '2026-12-27.6';
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
 function cacheSave() { try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) {} }
-function cacheLoad() { try { const v = JSON.parse(localStorage.getItem(CACHE) || 'null'); if (v) for (const k of ['days', 'tasks', 'goals']) S[k] = v[k] || {}; } catch (e) {} }
+function cacheLoad() { try { const v = JSON.parse(localStorage.getItem(CACHE) || 'null'); if (v) for (const k of ['days', 'tasks', 'goals', 'settings']) S[k] = v[k] || {}; } catch (e) {} }
 
 // ---------- Database ----------
-const KEY = { days: 'date', tasks: 'id', goals: 'id' };
+const KEY = { days: 'date', tasks: 'id', goals: 'id', settings: 'id' };
 function toRow(col, id, v) {
   const base = { user_id: user.id };
   if (col === 'days') return { ...base, date: id, h: v.h || {}, top: v.top || null, topd: v.topd || null, fx: v.fx && Object.keys(v.fx).length ? v.fx : null };
   if (col === 'tasks') return { ...base, id, title: v.title, date: v.date || null, time: v.time || null, end_time: v.end || null, end_date: v.endDate || null, area: v.area || 'pers', dl: !!v.dl, done: !!v.done };
+  if (col === 'settings') return { ...base, id, data: v };
   return { ...base, id, title: v.title, month: v.month, area: v.area || 'pers', done: !!v.done };
 }
 // Coda delle modifiche: ognuna resta scritta sul dispositivo finché il database non conferma, così senza internet
@@ -96,7 +96,27 @@ const fromRow = {
   days: r => ({ h: r.h || {}, ...(r.top ? { top: r.top } : {}), ...(r.topd ? { topd: r.topd } : {}), ...(r.fx ? { fx: r.fx } : {}) }),
   tasks: r => ({ title: r.title, date: r.date, time: r.time || '', end: r.end_time || '', endDate: r.end_date || '', area: r.area, dl: r.dl, done: r.done }),
   goals: r => ({ title: r.title, month: r.month, area: r.area, done: r.done }),
+  settings: r => setClean(r.id, r.data),
 };
+// Una riga di settings controllata campo per campo (dal database o da un backup); null se non è valida.
+function setClean(id, v) {
+  const tx = (s, n = 80) => typeof s === 'string' ? s.trim().slice(0, n) : '', w = Array.from({ length: 7 }, (_, i) => i), num = (n, a, b) => Number.isInteger(n) && n >= a && n <= b;
+  if (!isObj(v)) return null;
+  if (/^r-rip-[a-z0-9]+$/.test(id)) return { off: true };
+  if (/^v-\w+$/.test(id)) return isDay(v.from) && isDay(v.to) && v.from <= v.to ? { name: tx(v.name) || 'Vacanza', from: v.from, to: v.to, allen: !!v.allen } : null;
+  if (!/^o-\d{8}$/.test(id) || !isDay(v.dal)) return null;
+  const uni = {}, train = {}, U = isObj(v.uni) ? v.uni : {}, T = isObj(v.train) ? v.train : {};
+  for (const i of w) {
+    if (Array.isArray(U[i]) && isHM(U[i][0]) && isHM(U[i][1]) && U[i][0] < U[i][1]) uni[i] = [U[i][0], U[i][1]];
+    if (isObj(T[i]) && isHM(T[i].t)) train[i] = { name: tx(T[i].name) || 'Allenamento', t: T[i].t, ...(num(T[i].dur, 5, 600) ? { dur: T[i].dur } : {}), ...(T[i].move === false ? { move: false } : {}) };
+  }
+  const rec = (Array.isArray(v.rec) ? v.rec : []).filter(r => isObj(r) && tx(r.name)).slice(0, 50).map(r => ({
+    id: tx(r.id, 120) || tx(r.name), name: tx(r.name), area: AREE[r.area] ? r.area : 'pers', t: isHM(r.t) ? r.t : '', end: isHM(r.t) && isHM(r.end) && r.end > r.t ? r.end : '',
+    ...(num(r.dur, 5, 1440) ? { dur: r.dur } : {}), from: isDay(r.from) ? r.from : null, to: isDay(r.to) ? r.to : null, move: !!r.move, off: !!r.off,
+    ...(Array.isArray(r.weekdays) ? { weekdays: w.filter(i => r.weekdays.includes(i)) } : {}), ...(num(r.everyDays, 1, 366) && isDay(r.anchor) ? { everyDays: r.everyDays } : {}),
+    ...(num(r.every, 2, 30) && isDay(r.anchor) ? { every: r.every } : {}), ...(isDay(r.anchor) ? { anchor: r.anchor } : {}) }));
+  return { dal: v.dal, uni, train, rec };
+}
 const ask = async q => { const r = await q; if (r.error) throw Object.assign(new Error(r.error.message || 'errore'), { net: !r.error.code && !(r.status >= 400) }); return r.data; };
 async function sendDays(ids, L) {   // si legge il giorno com'è adesso online e si aggiungono solo le modifiche
   const got = Object.fromEntries((await ask(sb.from('days').select('*').in('date', ids))).map(r => [r.date, r]));
@@ -130,9 +150,9 @@ async function flushAll() {
       const ks = Object.keys(Q).filter(k => !bad.has(k)); if (!ks.length || user?.id !== who || !who) break;
       const pick = f => ks.filter(f).slice(0, 100), days = pick(k => k.startsWith('days/'));
       if (days.length) await work(days, sendDays);
-      for (const col of ['tasks', 'goals']) {
+      for (const col of ['tasks', 'goals', 'settings']) {
         const mine = f => pick(k => k.startsWith(col + '/') && f(Q[k] || {})), full = mine(e => e.full), part = mine(e => e.p), del = mine(e => e.del);
-        if (full.length) await work(full, async (ids, L) => { await ask(sb.from(col).upsert(ids.map(i => L[col + '/' + i].full), { onConflict: 'id' })); });
+        if (full.length) await work(full, async (ids, L) => { await ask(sb.from(col).upsert(ids.map(i => L[col + '/' + i].full), { onConflict: col === 'settings' ? 'user_id,id' : 'id' })); });
         for (const k of part) if (Q[k]) await work([k], async (ids, L) => { await ask(sb.from(col).update(L[k].p).eq('id', ids[0])); });
         if (del.length) await work(del, async ids => { await ask(sb.from(col).delete().in('id', ids)); });
       }
@@ -212,23 +232,26 @@ async function readAll(col) {
 }
 let loadN = 0, loadOk = 0;
 async function loadAll() {
-  const me = ++loadN, who = user.id, L = JSON.parse(JSON.stringify(Q)), cols = ['days', 'tasks', 'goals'];
+  const me = ++loadN, who = user.id, L = JSON.parse(JSON.stringify(Q)), cols = ['days', 'tasks', 'goals', 'settings'];
   readers.add(L);
   try {
-    const res = await Promise.all(cols.map(readAll)), bad = res.find(r => r.error);
+    const res = await Promise.all(cols.map(readAll)), had = setOk;
     if (user?.id !== who || me < loadOk) return;   // è già arrivata una lettura più recente
+    // Tabella settings non ancora creata: il resto funziona lo stesso, con gli orari di config.js.
+    if (['42P01', 'PGRST205'].includes(res[3].error?.code)) { setOk = false; res[3] = { data: [], error: null }; } else if (!res[3].error) setOk = true;
+    const bad = res.find(r => r.error);
     if (bad) { if (!qOff && bad.error.code) note.textContent = 'Non riesco a leggere i dati (' + bad.error.message + ').'; return; }
     loadOk = me;
     const rows = Object.fromEntries(cols.map((c, i) => [c, Object.fromEntries(res[i].data.map(r => [r[KEY[c]], r]))]));
     // Le modifiche non ancora arrivate online (o fatte durante la lettura) restano sopra ai dati letti.
     for (const [k, e] of Object.entries(L)) { const i = k.indexOf('/'), c = k.slice(0, i), id = k.slice(i + 1), r = qApply(c, rows[c][id], id, e); if (r) rows[c][id] = r; else delete rows[c][id]; }
-    const srv = Object.fromEntries(cols.map(c => [c, Object.fromEntries(Object.entries(rows[c]).map(([id, r]) => [id, fromRow[c](r)]))]));
+    const srv = Object.fromEntries(cols.map(c => [c, Object.fromEntries(Object.entries(rows[c]).map(([id, r]) => [id, fromRow[c](r)]).filter(x => x[1]))]));
     await recoverLocal(srv);
     if (user?.id !== who) return;
     // Modifiche fatte mentre il recupero salvava.
     for (const [k, e] of Object.entries(L)) if (k.startsWith('days/') && e.p) { const id = k.slice(5); srv.days[id] = fromRow.days(dayApply(srv.days[id] || { h: {} }, e.p)); }
     note.textContent = '';
-    if (cols.every(c => same(sorted(S[c]), sorted(srv[c])))) return;   // niente di nuovo: non si ridisegna
+    if (had === setOk && cols.every(c => same(sorted(S[c]), sorted(srv[c])))) return;   // niente di nuovo: non si ridisegna
     Object.assign(S, srv); cacheSave(); render();
   } finally { readers.delete(L); }
 }
@@ -241,7 +264,7 @@ let bk = null;   // { name, when, miss, diff, err }
 const isDay = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && iso(parse(s)) === s, isHM = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 function bkClean(j) {
   if (!isObj(j) || !isObj(j.days) || !isObj(j.tasks) || !isObj(j.goals)) throw new Error('Questo file non è un backup dell’agenda.');
-  const out = { days: {}, tasks: {}, goals: {} }, tx = s => typeof s === 'string' ? s.slice(0, 500) : '', ok = id => /^[\w-]{1,80}$/.test(id), ar = a => AREE[a] ? a : 'pers';
+  const out = { days: {}, tasks: {}, goals: {}, settings: {} }, tx = s => typeof s === 'string' ? s.slice(0, 500) : '', ok = id => /^[\w-]{1,80}$/.test(id), ar = a => AREE[a] ? a : 'pers';
   for (const [ds, v] of Object.entries(j.days)) if (isDay(ds) && isObj(v)) {
     const d = { h: {} };
     for (const [k, x] of Object.entries(isObj(v.h) ? v.h : {})) if (/^\w{1,40}$/.test(k) && k !== '__proto__' && (typeof x === 'boolean' || (typeof x === 'number' && x >= 0 && x <= 30) || (Array.isArray(x) && x.every(isHM)))) d.h[k] = x;
@@ -255,6 +278,7 @@ function bkClean(j) {
     out.tasks[id] = { title: tx(t.title), date, time: isHM(t.time) ? t.time : '', end: isHM(t.end) ? t.end : '', endDate: date && isDay(t.endDate) && t.endDate >= date ? t.endDate : '', area: ar(t.area), dl: !!t.dl, done: !!t.done };
   }
   for (const [id, g] of Object.entries(j.goals)) if (ok(id) && isObj(g) && tx(g.title).trim() && /^\d{4}-(0[1-9]|1[0-2])$/.test(g.month)) out.goals[id] = { title: tx(g.title), month: g.month, area: ar(g.area), done: !!g.done };
+  for (const [id, v] of Object.entries(isObj(j.settings) ? j.settings : {})) { const c = setClean(id, v); if (c) out.settings[id] = c; }   // nei backup vecchi non c'è
   return out;
 }
 function bkRead(text, name) {
@@ -264,7 +288,7 @@ function bkRead(text, name) {
     const a = S.days[id], b = B.days[id], m = a && { ...a, ...b, h: { ...a.h, ...b.h }, ...(a.fx || b.fx ? { fx: { ...(a.fx || {}), ...(b.fx || {}) } } : {}) };
     if (!a) miss.push([id, b, 'days']); else if (dayDiffers(a, m)) diff.push([id, m, 'days']);
   }
-  for (const c of ['tasks', 'goals']) for (const id in B[c]) { const a = S[c][id], b = B[c][id]; if (!a) miss.push([id, b, c]); else if (!same(toRow(c, id, a), toRow(c, id, b))) diff.push([id, b, c]); }
+  for (const c of ['tasks', 'goals', 'settings']) for (const id in B[c]) { const a = S[c][id], b = B[c][id]; if (!a) miss.push([id, b, c]); else if (!same(toRow(c, id, a), toRow(c, id, b))) diff.push([id, b, c]); }
   return { name, when: isDay(String(j.exported).slice(0, 10)) ? String(j.exported).slice(0, 10) : '', n: ['days', 'tasks', 'goals'].map(c => Object.keys(B[c]).length), miss, diff };
 }
 function bkPick() {
@@ -361,13 +385,42 @@ function pushCard() {
 }
 
 // ---------- Agenda ----------
+// ---------- Orari, feste e vacanze (S.settings) ----------
+// "o-AAAAMMGG" = settimana tipo valida da quel giorno (prima vale config.js), così cambiare gli orari non cambia il passato.
+// "v-…" = vacanza. "r-<serie>" = impegno che si ripete ma salta feste e vacanze.
+const BASE = { uni: Object.fromEntries(UNI.days.map(w => [w, [UNI.start, UNI.end]])), train: Object.fromEntries(Object.entries(TRAIN).filter(([, p]) => p.t)), rec: REC.map(r => ({ id: r.name, off: r.area === 'uni', ...r })) };
+const setOf = pre => Object.entries(S.settings || {}).filter(([k, v]) => k.startsWith(pre) && v);
+function orari(ds) { let b = null; for (const [, v] of setOf('o-')) if (v.dal <= ds && (!b || v.dal > b.dal)) b = v; return b || BASE; }
+function pasqua(y) {   // calcolo gregoriano
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
+  return new Date(y, Math.floor(n / 31) - 1, n % 31 + 1);
+}
+const FESTE = { '01-01': 'Capodanno', '01-06': 'Epifania', '04-25': 'Liberazione', '05-01': 'Festa del lavoro', '06-02': 'Festa della Repubblica', '08-15': 'Ferragosto', '11-01': 'Ognissanti', '12-08': 'Immacolata', '12-25': 'Natale', '12-26': 'Santo Stefano' };
+function festa(ds) {
+  const y = +ds.slice(0, 4), md = ds.slice(5);
+  if (md === '10-04' && y >= 2026) return 'San Francesco';   // di nuovo festa nazionale dal 2026
+  if (md > '03-20' && md < '04-28') { const p = pasqua(y); if (ds === iso(p)) return 'Pasqua'; if (ds === iso(addD(p, 1))) return 'Pasquetta'; }
+  return FESTE[md] || '';
+}
+// Giorno di festa o vacanza: { n: nome, allen: true se sono sospesi anche gli allenamenti }, altrimenti null.
+function libero(ds) {
+  const v = setOf('v-').map(x => x[1]).filter(v => v.from <= ds && ds <= v.to), n = festa(ds) || v[0]?.name;
+  return n ? { n, allen: v.some(x => x.allen) } : null;
+}
+const serieOf = id => (id.match(/^(?:rem-)?(rip-[a-z0-9]+)-\d{8}$/) || [])[1] || '';
+const saltaFeste = id => { const g = serieOf(id); return !!g && !!S.settings?.['r-' + g]; };
+const nascosta = (id, t) => !t.done && !!t.date && saltaFeste(id) && !!libero(t.date);
+const attive = () => Object.entries(S.tasks).filter(([id, t]) => !nascosta(id, t));   // senza le volte che cadono in feste e vacanze
+
 function recurringOn(d) {
-  const ds = iso(d), w = d.getDay(), out = [];
-  for (const r of REC) {
+  const ds = iso(d), w = d.getDay(), out = [], lib = libero(ds);
+  for (const r of orari(ds).rec) {
     if (r.from && ds < r.from) continue;
     if (r.to && ds > r.to) continue;
+    if (r.off && lib) continue;
     let hit = false;
-    if (r.weekdays) hit = r.weekdays.includes(w);
+    if (r.weekdays) hit = r.weekdays.includes(w) && (!(r.every > 1) || Math.round((monday(d) - monday(parse(r.anchor))) / 6048e5) % r.every === 0);
     else if (r.everyDays && r.anchor) { const gap = Math.round((parse(ds) - parse(r.anchor)) / 864e5); hit = gap >= 0 && gap % r.everyDays === 0; }
     if (!hit) continue;
     const x = { t: r.t || '', e: r.end || '', n: r.name, a: r.area || 'pers', fx: 1, mv: !!r.move, k: 'rec:' + (r.id || r.name) };
@@ -397,11 +450,11 @@ function setFx(ds, k, val) {
 }
 // Impegni fissi del giorno. rs / re = inizio e fine in minuti (servono per le sovrapposizioni).
 function fixed(d) {
-  const w = d.getDay(), out = [], uni = UNI.days.includes(w);
-  if (uni) out.push({ t: UNI.start, n: 'Arrivo in università', a: 'uni', fx: 1, uni: 1, ...(UNI.start && UNI.end ? { rs: toMin(UNI.start), re: toMin(UNI.end) } : {}) });
+  const ds = iso(d), w = d.getDay(), out = [], O = orari(ds), lib = libero(ds), uni = !lib && O.uni[w], p = !lib?.allen && O.train[w];
+  if (uni) out.push(override({ t: uni[0], n: 'Arrivo in università', a: 'uni', fx: 1, uni: 1, k: 'uni', rs: toMin(uni[0]), re: toMin(uni[1]) }, ds));
   out.push(...recurringOn(d));
-  if (!isRest(w)) { const p = plan(w), s = toMin(p.t); out.push(override({ t: p.t, n: p.name, a: 'sport', fx: 1, train: 1, k: 'train', mv: p.move !== false, rs: s, re: s + (p.dur || PL.trainingDur) }, iso(d))); }
-  if (uni) out.push({ t: UNI.end, n: 'Rientro a casa', a: 'pers', fx: 1, uni: 1 });
+  if (p && p.t) { const s = toMin(p.t); out.push(override({ t: p.t, n: p.name, a: 'sport', fx: 1, train: 1, k: 'train', mv: p.move !== false, rs: s, re: s + (p.dur || PL.trainingDur) }, ds)); }
+  if (uni) out.push({ t: uni[1], n: 'Rientro a casa', a: 'pers', fx: 1, uni: 1 });
   return out;
 }
 // Impegni su più giorni: da `date` a `endDate` (le scadenze restano di un giorno solo).
@@ -412,7 +465,6 @@ const lastDay = t => (!t.dl && t.endDate && t.endDate > t.date) ? t.endDate : t.
 const isRem = id => id.startsWith('rem-');
 // Impegni che si ripetono: ogni volta è una riga di tasks, con id "rip-<serie>-<AAAAMMGG>" (reminder: "rem-rip-…").
 const RIP_MAX = 100, RIP_U = { g: ['giorno', 'giorni'], s: ['settimana', 'settimane'], m: ['mese', 'mesi'], a: ['anno', 'anni'] };
-const serieOf = id => (id.match(/^(?:rem-)?(rip-[a-z0-9]+)-\d{8}$/) || [])[1] || '';
 const serie = id => { const g = serieOf(id); return g ? Object.entries(S.tasks).filter(([k, t]) => t.date && serieOf(k) === g).sort((a, b) => a[1].date.localeCompare(b[1].date)) : []; };
 // Date da start a end, ogni n unità; per le settimane days = giorni scelti (0 = domenica). I mesi corti usano l'ultimo giorno.
 function ripDates(start, end, n, u, days) {
@@ -427,14 +479,14 @@ function ripDates(start, end, n, u, days) {
 const ripText = (n, u) => n === 1 ? 'ogni ' + RIP_U[u][0] : `ogni ${n} ${RIP_U[u][1]}`;
 // Attività arretrate. Di un impegno che si ripete conta solo l'ultima volta mancata, così non si accumulano.
 function lateTasks(today) {
-  const l = Object.entries(S.tasks).filter(([, t]) => t.date && lastDay(t) < today && !t.done), last = {};
-  for (const [id, t] of Object.entries(S.tasks)) { const g = serieOf(id); if (g && t.date && lastDay(t) < today && !(last[g] > t.date)) last[g] = t.date; }
+  const all = attive(), l = all.filter(([, t]) => t.date && lastDay(t) < today && !t.done), last = {};
+  for (const [id, t] of all) { const g = serieOf(id); if (g && t.date && lastDay(t) < today && !(last[g] > t.date)) last[g] = t.date; }
   return l.filter(([id, t]) => !serieOf(id) || t.date === last[serieOf(id)]);
 }
 const onDay = (t, ds) => !!t.date && t.date <= ds && ds <= lastDay(t);
 const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 function tasksOn(ds) {
-  return Object.entries(S.tasks).filter(([, t]) => onDay(t, ds)).map(([id, t]) => {
+  return attive().filter(([, t]) => onDay(t, ds)).map(([id, t]) => {
     if (isRem(id)) return { id, t: '', e: '', n: t.title, a: t.area || 'pers', rem: 1 };
     const x = { id, t: t.time || '', e: t.end || '', n: t.title, a: t.area || 'pers', done: !!t.done, dl: !!t.dl };
     const end = lastDay(t);
@@ -505,7 +557,7 @@ function dayPlan(d) {
   // Le attività di area Università si fanno lì: non sono in conflitto con l'università.
   const outside = busy.filter(x => x.a !== 'uni');
   const arrivo = fx.find(x => x.uni && x.rs != null), rientro = fx.find(x => x.uni && x.rs == null);
-  if (arrivo) fitUni(arrivo, outside);
+  if (arrivo && !arrivo.skip) fitUni(arrivo, outside);
   // 1) Impegni fissi non spostabili (università, laboratorio): restano, ma segnalati.
   for (const x of fx) if (x.rs != null && !x.mv && !x.skip) {
     const c = (x.uni ? outside : busy).filter(b => overlaps(x, b));
@@ -559,7 +611,7 @@ function setWater(n, ds = iso(new Date())) {
 function ringParts() {
   const ds = iso(new Date()), day = S.days[ds] || {}, top = day.top || [], topd = day.topd || [];
   const pri = [0, 1, 2].filter(i => top[i] && top[i].trim());
-  const tk = Object.entries(S.tasks).filter(([id, t]) => t.date && !isRem(id) && lastDay(t) === ds);
+  const tk = attive().filter(([id, t]) => t.date && !isRem(id) && lastDay(t) === ds);
   const w = waterOf(ds), parts = [
     { p: 'habits', icon: 'habit', n: 'Abitudini', a: countDay(ds), of: HAB.length },
     { p: 'prio', icon: 'list', n: 'Priorità', a: pri.filter(i => topd[i]).length, of: pri.length },
@@ -696,6 +748,7 @@ const repBox = () => `<label class="ript"><input type="checkbox" name="rip">${sv
   <div class="rip"><div class="row"><label class="tl">Ogni<input type="number" name="ripn" min="1" max="30" value="1" inputmode="numeric" aria-label="Ogni quanti"></label><select name="ripu" aria-label="Giorni, settimane, mesi o anni">${Object.entries(RIP_U).map(([k, [a]]) => `<option value="${k}"${k === 's' ? ' selected' : ''}>${a}</option>`).join('')}</select></div>
   <div class="ripd" role="group" aria-label="Giorni della settimana">${[1, 2, 3, 4, 5, 6, 0].map(g => `<label><input type="checkbox" name="ripd" value="${g}" aria-label="${GG[g]}"><span>${GG[g][0]}</span></label>`).join('')}</div>
   <div class="row"><label class="tl">Ripeti fino al<input type="date" name="ripe" aria-label="Ripeti fino al"></label></div>
+  <label class="cb norem"><input type="checkbox" name="ripoff"> Salta festività e vacanze</label>
   <p class="ripo" aria-live="polite"></p></div>`;
 function ripGet(f) {
   const v = n => f.elements[n].value, date = v('date') || iso(new Date()), n = Math.round(+v('ripn')), u = v('ripu'), end = v('ripe');
@@ -711,7 +764,8 @@ function ripFill(f) {
   f.querySelector('.ripd').hidden = u !== 's';
   for (const o of E.ripu.options) o.textContent = RIP_U[o.value][+E.ripn.value === 1 ? 0 : 1];
   const r = ripGet(f), err = ripErr(r), n = r.list.length, dm = s => `${GS[parse(s).getDay()].toLowerCase()} ${parse(s).getDate()} ${MM[parse(s).getMonth()].slice(0, 3)}${s.slice(0, 4) !== r.date.slice(0, 4) ? ' ' + s.slice(0, 4) : ''}`;
-  f.querySelector('.ripo').innerHTML = err ? esc(err) + '.' : n === 1 ? `<b>1 volta</b>, ${dm(r.list[0])}` : `<b>${n} volte</b>, da ${dm(r.list[0])} a ${dm(r.list[n - 1])}`;
+  const via = E.ripoff.checked && !E.rem.checked ? r.list.filter(libero).length : 0;
+  f.querySelector('.ripo').innerHTML = err ? esc(err) + '.' : (n === 1 ? `<b>1 volta</b>, ${dm(r.list[0])}` : `<b>${n} volte</b>, da ${dm(r.list[0])} a ${dm(r.list[n - 1])}`) + (via ? `. ${via === 1 ? '1 cade' : via + ' cadono'} in feste o vacanze: non si vedrà${via === 1 ? '' : 'nno'}` : '');
   f.querySelector('button.primary').textContent = on && !err && n > 1 ? `Aggiungi ${n} volte` : 'Aggiungi';
 }
 function addForm(ds, tm = '') {
@@ -736,6 +790,7 @@ const ICON = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   hourglass: '<path d="M6 3h12M6 21h12M7 3v2.5a5 5 0 0 0 10 0V3M7 21v-2.5a5 5 0 0 1 10 0V21"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3 7 7M17 17l1.7 1.7M5.3 18.7 7 17M17 7l1.7-1.7"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.2"/>',
@@ -1401,7 +1456,7 @@ function viewGiorno() {
   // Domani (piccolo): i primi impegni del giorno dopo, in evidenza dalle 19:00.
   const tp = dayPlan(addD(d, 1)).filter(x => !x.skip && !x.done && !(x.uni && x.rs == null));
   const td = tp.length ? `<ul class="agl">${tp.slice(0, 3).map(x => `<li><span class="t">${x.rem ? svg('star', 'i star') : esc(x.t || '—')}</span><span class="n">${esc(x.uni ? 'Università' : x.n)}</span></li>`).join('')}</ul>${tp.length > 3 ? `<p class="small faint more">+${tp.length - 3}</p>` : ''}`
-    : '<p class="small mutd" style="margin:0">Giornata libera.</p>';
+    : `<p class="small mutd" style="margin:0">${esc(libero(iso(addD(d, 1)))?.n || 'Giornata libera')}.</p>`;
   return widget('a-hab', 'habits', 'habit', habOff ? 'Abitudini di ieri' : 'Abitudini', `<button class="kn txt hy" data-act="haboff">${habOff ? 'oggi' : 'ieri'}</button><span class="meta">${n} di ${HAB.length}</span>`, habs)
     + widget('a-ag', 'agenda', 'clock', 'Agenda', '', ag)
     + widget('a-ac', 'water', 'drop', 'Acqua', `<span class="meta num">${w}<small>/${WATER.goal}</small></span>`, ac)
@@ -1662,7 +1717,7 @@ function panelBody(p) {
   }
   if (p === 'deadlines') {
     const { first, mk } = monthInfo(), today = iso(new Date());
-    const dls = Object.entries(S.tasks).filter(([, t]) => t.dl && t.date && (t.date.slice(0, 7) === mk || (monthOff === 0 && t.date >= today))).sort((a, b) => a[1].date.localeCompare(b[1].date));
+    const dls = attive().filter(([, t]) => t.dl && t.date && (t.date.slice(0, 7) === mk || (monthOff === 0 && t.date >= today))).sort((a, b) => a[1].date.localeCompare(b[1].date));
     return [`Scadenze di ${MM[first.getMonth()]}${monthOff === 0 ? ' e in arrivo' : ''}`, dls.length ? '<ul class="ag">' + dls.map(([id, t]) => { const dd = parse(t.date); return `<li class="${t.done ? 'done' : ''}"><span class="tm">${dd.getDate()} ${MM[dd.getMonth()].slice(0, 3)}</span><span class="dot" style="background:var(--solid)"></span><span class="tt">${taskName(id, t.title)}</span><span class="acts"><button class="mini${t.done ? ' on' : ''}" data-act="done" data-id="${id}" aria-label="Segna come fatto">✓</button></span></li>`; }).join('') + '</ul>'
       : '<p class="empty">Nessuna scadenza. Aggiungile con + spuntando “È una scadenza”.</p>'];
   }
@@ -1671,10 +1726,11 @@ function panelBody(p) {
     return [`Obiettivi di ${MM[first.getMonth()]}`, `${goals.length ? '<ul class="goals">' + goals.map(([id, g]) => `<li class="${g.done ? 'done' : ''}"><button class="chk${g.done ? ' on' : ''}" data-act="gdone" data-id="${id}" aria-label="Obiettivo raggiunto" aria-pressed="${!!g.done}"></button><span class="tt">${esc(g.title)}</span><button class="mini" data-act="gdel" data-id="${id}" aria-label="Elimina obiettivo">×</button></li>`).join('') + '</ul>' : '<p class="empty">Scegli uno o due obiettivi per questo mese, non di più.</p>'}
       <form data-form="goal" data-m="${mk}"><div class="row"><input name="title" placeholder="3 allenamenti a settimana" required aria-label="Nuovo obiettivo"><select name="area" aria-label="Area">${areaOpts('sport')}</select><button class="primary">Aggiungi</button></div></form>`];
   }
-  if (p === 'fixed') {
-    return ['Impegni fissi', `<ul class="ag">${fixedSummary().map(([n, w, t]) => `<li><span class="tm" style="white-space:normal;font-size:13px">${esc(w)}</span><span class="dot"></span><span class="tt">${esc(n)}${t ? `<small class="why">${esc(t)}</small>` : ''}</span><span></span></li>`).join('')}</ul>
-      <p class="hint">Si cambiano in config.js. Per saltarne o spostarne uno solo un giorno usa ⋯ nell'agenda di quel giorno.</p>`];
-  }
+  if (p === 'fixed') return ['Orari e vacanze', orariView()];
+  if (p === 'oruni') return ['Università', oruniView()];
+  if (p === 'ortrain') return ['Allenamenti', ortrainView()];
+  if (p === 'orrec') return [sheet.id ? 'Impegno fisso' : 'Nuovo impegno fisso', orrecView(sheet.id)];
+  if (p === 'orvac') return [sheet.id ? 'Vacanza' : 'Nuova vacanza', orvacView(sheet.id)];
   if (p === 'restore') return ['Ripristina backup', bkView()];
   if (p === 'fintel') return ['Finanze sul telefono', finTelView()];
   if (p === 'finup') return ['Carica estratti', finUpView()];
@@ -1718,9 +1774,8 @@ function mainOf(d) {
   const pick = it.find(x => x.id && !x.done) || it.find(x => x.fx && !x.train) || it.find(x => x.train) || it.find(x => x.id);
   // Nomi brevi per gli impegni fissi ("Laboratorio di urbanistica" → "Laboratorio", "Palestra (facoltativa)" → "Palestra").
   const name = !pick ? '' : pick.id ? pick.n : pick.train ? pick.n.replace(/\s*\(.*\)$/, '') : pick.n.split(' ')[0];
-  const base = pick ? name + (pick.train && pick.t ? ' ' + pick.t : '') : UNI.days.includes(d.getDay()) ? 'Università' : '—';
-  const txt = !rem ? base : base === '—' ? rem : base + ' · ' + rem;   // il reminder si aggiunge, non sostituisce l'impegno
-  return txt;
+  const base = pick ? name + (pick.train && pick.t ? ' ' + pick.t : '') : all.some(x => x.uni && !x.skip) ? 'Università' : '';
+  return [base, rem, libero(iso(d))?.n].filter(Boolean).join(' · ') || '—';   // reminder e festa si aggiungono, non sostituiscono l'impegno
 }
 // Allenamenti della settimana: previsti dal piano (esclusi i saltati) e fatti secondo l'abitudine "allen".
 function trainingsOf(days) {
@@ -1803,20 +1858,109 @@ function daysTxt(arr) {
   }
   return out.join(', ');
 }
+// Riassunto degli orari in vigore: [nome, quando, orari].
+const ORD = [1, 2, 3, 4, 5, 6, 0], quando = r => r.weekdays ? (r.every > 1 ? `ogni ${r.every} sett., ` : '') + daysTxt(r.weekdays) : r.everyDays % 7 === 0 ? `ogni ${r.everyDays === 7 ? '' : r.everyDays / 7 + ' '}${DOW[parse(r.anchor).getDay()]}` : `ogni ${r.everyDays} giorni`;
+const gma = s => { const d = parse(s), y = d.getFullYear(); return `${d.getDate()} ${MM[d.getMonth()].slice(0, 3)}${y === new Date().getFullYear() ? '' : ' ' + y}`; };
+function perOra(list) {   // [[giorno, testo]] → giorni con lo stesso testo messi insieme
+  const m = new Map(); for (const [w, t] of list) m.set(t, [...(m.get(t) || []), w]);
+  return [...m].map(([t, ws]) => [daysTxt(ws), t]);
+}
 function fixedSummary() {
-  const today = iso(new Date()), out = [];
-  if (UNI.days.length) out.push(['Università', daysTxt(UNI.days), `${UNI.start}–${UNI.end}`]);
-  for (const r of REC) {
-    if (r.to && r.to < today) continue;
-    const when = r.weekdays ? daysTxt(r.weekdays) : r.everyDays && r.anchor
-      ? (r.everyDays % 7 === 0 ? `ogni ${r.everyDays / 7 === 1 ? '' : r.everyDays / 7 + ' '}${DOW[parse(r.anchor).getDay()]}` : `ogni ${r.everyDays} giorni`) : '';
-    out.push([r.name, when, r.t ? r.t + (r.end ? '–' + r.end : '') : '']);
-  }
-  const by = {};
-  for (let w = 0; w < 7; w++) { const p = plan(w), nm = p.name.replace(/\s*\(.*\)$/, ''); if (p.t) (by[nm] = by[nm] || []).push(w); }
-  for (const [name, ws] of Object.entries(by)) out.push([name, daysTxt(ws), [...ws].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(w => `${DOW[w]} ${plan(w).t}`).join(', ')]);
+  const today = iso(new Date()), O = orari(today), out = [], u = ORD.filter(w => O.uni[w]), nome = p => p.name.replace(/\s*\(.*\)$/, '');
+  if (u.length) out.push(['Università', daysTxt(u), perOra(u.map(w => [w, O.uni[w].join('–')])).map(([g, t], _, a) => a.length > 1 ? g + ' ' + t : t).join(', ')]);
+  for (const r of O.rec) if (!r.to || r.to >= today) out.push([r.name, quando(r), r.t ? r.t + (r.end ? '–' + r.end : '') : '']);
+  for (const n of new Set(ORD.filter(w => O.train[w]).map(w => nome(O.train[w])))) { const ws = ORD.filter(w => O.train[w] && nome(O.train[w]) === n); out.push([n, daysTxt(ws), ws.map(w => `${DOW[w]} ${O.train[w].t}`).join(', ')]); }
   return out;
 }
+// Feste e vacanze che devono ancora finire, in ordine: [nome, dal, al, id della vacanza].
+function prossime(max) {
+  const now = new Date(), today = iso(now), out = setOf('v-').filter(([, v]) => v.to >= today).map(([id, v]) => [v.name, v.from, v.to, id]);
+  for (let i = 0, n = 0; i < 370 && n < max; i++) { const ds = iso(addD(now, i)), f = festa(ds); if (f) { out.push([f, ds, ds, '']); n++; } }
+  return out.sort((a, b) => a[1].localeCompare(b[1]));
+}
+const periodo = (a, b) => a === b ? gma(a) : `${gma(a)} – ${gma(b)}`;
+// Cambia una parte della settimana tipo ('uni' | 'train' | 'rec') da un certo giorno in poi. I cambi già programmati per il futuro restano.
+function setOrari(sec, val, dal) {
+  const today = iso(new Date()), ids = [...new Set(['o-' + dal.replace(/-/g, ''), ...setOf('o-').filter(([, v]) => v.dal > dal && v.dal <= today).map(x => x[0])])];
+  const out = ids.map(k => { const d = S.settings[k]?.dal || dal, b = orari(d); return [k, setClean(k, { uni: b.uni, train: b.train, rec: b.rec, [sec]: val, dal: d }), 'settings']; });
+  lastDel = ['many', out.map(([k]) => [k, S.settings[k] || null, 'settings'])];
+  sheet = sheetBack(); putMany(out);
+}
+const riga = (icon, n, sub, p, id = '') => `<li><button data-act="orapri" data-p="${p}" data-id="${esc(id)}"><span class="ic">${svg(icon)}</span><span class="rn">${esc(n)}<small>${esc(sub)}</small></span>${svg('right')}</button></li>`;
+const noTab = () => setOk ? '' : '<p class="finerr" role="alert">Per cambiare gli orari manca un passaggio su Supabase: incolla ed esegui <b>migrazione_orari.sql</b>.</p>';
+function orariView() {
+  const today = iso(new Date()), O = orari(today), sum = fixedSummary(), u = sum.find(x => x[0] === 'Università' && O.uni), tr = ORD.filter(w => O.train[w]);
+  const fut = setOf('o-').filter(([, v]) => v.dal > today).sort((a, b) => a[1].dal.localeCompare(b[1].dal)), vac = setOf('v-').filter(([, v]) => v.to >= today).sort((a, b) => a[1].from.localeCompare(b[1].from));
+  return `${noTab()}<section class="card"><h2>Settimana tipo</h2><ul class="orl">${riga('cal', 'Università', Object.keys(O.uni).length ? `${u[1]} · ${u[2]}` : 'Nessun giorno', 'oruni')}
+    ${riga('dumbbell', 'Allenamenti', tr.length ? perOra(tr.map(w => [w, O.train[w].name.replace(/\s*\(.*\)$/, '')])).map(([g, t]) => `${t} ${g}`).join(' · ') : 'Nessuno', 'ortrain')}
+    ${O.rec.filter(r => !r.to || r.to >= today).map(r => riga('pin', r.name, `${quando(r)}${r.t ? ` · ${r.t}${r.end ? '–' + r.end : ''}` : ''}${r.to ? ` · fino al ${gma(r.to)}` : ''}`, 'orrec', r.id)).join('')}</ul><button class="addrow" data-act="orapri" data-p="orrec" data-id="">+ Impegno fisso</button></section>
+  <section class="card"><h2>Vacanze</h2>${vac.length ? `<ul class="orl">${vac.map(([id, v]) => riga('sun', v.name, periodo(v.from, v.to) + (v.allen ? ' · senza allenamenti' : ''), 'orvac', id)).join('')}</ul>` : '<p class="sub">Nei giorni di vacanza spariscono da soli università, laboratorio e gli impegni che hai scelto di saltare.</p>'}<button class="addrow" data-act="orapri" data-p="orvac" data-id="">+ Vacanza</button></section>
+  <section class="card"><h2>Prossime feste</h2><p class="sub">${prossime(4).filter(x => !x[3]).map(([n, a]) => `${esc(n)} ${GS[parse(a).getDay()].toLowerCase()} ${gma(a)}`).join(', ')}. Le feste nazionali si calcolano da sole.</p></section>
+  ${fut.length ? `<section class="card"><h2>Cambi già programmati</h2><ul class="ag">${fut.map(([id, v]) => `<li><span class="tm">${gma(v.dal)}</span><span class="dot"></span><span class="tt">Nuova settimana tipo</span><span class="acts"><button class="mini" data-act="ordel" data-id="${id}" aria-label="Elimina il cambio del ${gma(v.dal)}">×</button></span></li>`).join('')}</ul></section>` : ''}
+  <p class="hint">Per saltare o spostare un impegno un solo giorno usa ⋯ nell'agenda di quel giorno.</p>`;
+}
+const fine = (x = '') => `<div class="row end">${x}<button type="button" class="ghost" data-act="close">Annulla</button><button class="primary"${setOk ? '' : ' disabled'}>Salva</button></div></form>`;
+const daQuando = () => `<div class="row"><label class="tl">Vale dal<input type="date" name="dal" value="${iso(new Date())}" required aria-label="Da quando vale il cambio"></label></div><p class="hint">I giorni prima di questa data restano com'erano.</p>`;
+function oruniView() {
+  const O = orari(iso(new Date()));
+  return `${noTab()}<form data-form="oruni"><p class="sub">Lascia vuoti i giorni in cui non vai.</p><div class="ort">${ORD.map(w => `<b>${GS[w]}</b><input type="time" name="s${w}" value="${esc(O.uni[w]?.[0] || '')}" aria-label="${GG[w]}, arrivo"><input type="time" name="e${w}" value="${esc(O.uni[w]?.[1] || '')}" aria-label="${GG[w]}, uscita"><button type="button" class="mini" data-act="orclr" data-w="${w}" aria-label="Svuota ${GG[w]}">×</button>`).join('')}</div>${daQuando()}${fine()}`;
+}
+function ortrainView() {
+  const O = orari(iso(new Date()));
+  return `${noTab()}<form data-form="ortrain"><p class="sub">Lascia vuoti i giorni di riposo.</p><div class="ort tr">${ORD.map(w => `<b>${GS[w]}</b><input name="n${w}" maxlength="60" value="${esc(O.train[w]?.name || '')}" placeholder="Riposo" aria-label="${GG[w]}, allenamento"><input type="time" name="s${w}" value="${esc(O.train[w]?.t || '')}" aria-label="${GG[w]}, ora"><button type="button" class="mini" data-act="orclr" data-w="${w}" aria-label="Svuota ${GG[w]}">×</button>`).join('')}</div>${daQuando()}${fine()}`;
+}
+function orrecView(id) {
+  const today = iso(new Date()), r = orari(today).rec.find(x => x.id === id) || { name: '', area: 'pers', t: '', off: true, weekdays: [new Date().getDay()] }, wd = r.weekdays || [parse(r.anchor).getDay()], n = r.weekdays ? r.every || 1 : r.everyDays / 7;
+  return `${noTab()}<form data-form="orrec" data-id="${esc(id)}"><div class="row"><input name="name" maxlength="80" value="${esc(r.name)}" placeholder="Corso di inglese" required aria-label="Nome"></div>
+    <div class="ripd" role="group" aria-label="Giorni della settimana">${ORD.map(g => `<label><input type="checkbox" name="wd" value="${g}"${wd.includes(g) ? ' checked' : ''} aria-label="${GG[g]}"><span>${GG[g][0]}</span></label>`).join('')}</div>
+    <div class="row"><label class="tl">Dalle<input type="time" name="t" value="${esc(r.t || '')}" aria-label="Ora di inizio"></label><label class="tl">alle<input type="time" name="end" value="${esc(r.end || (r.t && r.dur ? toHM(toMin(r.t) + r.dur) : ''))}" aria-label="Ora di fine"></label></div>
+    <div class="row"><label class="tl">Ogni<input type="number" name="n" min="1" max="30" value="${n}" inputmode="numeric" aria-label="Ogni quante settimane">sett.</label><select name="area" aria-label="Area">${areaOpts(r.area || 'pers')}</select></div>
+    <div class="row"><label class="tl">Dal<input type="date" name="from" value="${esc(r.from || r.anchor || today)}" required aria-label="Primo giorno"></label></div>
+    <div class="row"><label class="tl">Fino al<input type="date" name="to" value="${esc(r.to || '')}" aria-label="Ultimo giorno (facoltativo)"></label></div>
+    <label class="cb"><input type="checkbox" name="off"${r.off ? ' checked' : ''}> Salta festività e vacanze</label>
+    <label class="cb"><input type="checkbox" name="move"${r.move ? ' checked' : ''}> Se si sovrappone a un impegno, spostalo</label>
+    ${fine(id ? `<button type="button" class="ghost" data-act="orrecdel" data-id="${esc(id)}">Elimina</button>` : '')}`;
+}
+function orvacView(id) {
+  const v = S.settings[id] || { name: '', from: '', to: '', allen: false };
+  return `${noTab()}<form data-form="orvac" data-id="${esc(id)}"><input name="name" maxlength="80" value="${esc(v.name)}" placeholder="Vacanze di Natale" required aria-label="Nome della vacanza">
+    <div class="row"><label class="tl">Dal<input type="date" name="from" value="${esc(v.from)}" required aria-label="Primo giorno"></label></div>
+    <div class="row"><label class="tl">Fino al<input type="date" name="to" value="${esc(v.to)}" required aria-label="Ultimo giorno"></label></div>
+    <label class="cb"><input type="checkbox" name="allen"${v.allen ? ' checked' : ''}> Sospendi anche gli allenamenti</label>
+    ${fine(id ? `<button type="button" class="ghost" data-act="ordel" data-id="${esc(id)}">Elimina</button>` : '')}`;
+}
+// Salvataggio dei moduli qui sopra; se qualcosa non torna lo dice e il pannello resta aperto.
+function orariSubmit(f, fd) {
+  const v = n => String(fd.get(n) || '').trim(), k = f.dataset.form, id = f.dataset.id, today = iso(new Date()), ok = 'Orari aggiornati';
+  if (!setOk) return;
+  if (k === 'oruni' || k === 'ortrain') {
+    const val = {}, prima = orari(today).train;
+    for (const w of ORD) {
+      const s = v('s' + w), x = v((k === 'oruni' ? 'e' : 'n') + w);
+      if (!s && !x) continue;
+      if (!s || (k === 'oruni' && !x)) return flash(`${GG[w]}: manca ${k === 'oruni' ? 'un orario' : 'l’ora'}`);
+      if (k === 'oruni') { if (x <= s) return flash(`${GG[w]}: l’uscita deve venire dopo l’arrivo`); val[w] = [s, x]; }
+      else val[w] = { ...(prima[w] || {}), name: x || 'Allenamento', t: s };
+    }
+    if (!isDay(v('dal'))) return flash('Scegli da quando vale');
+    setOrari(k === 'oruni' ? 'uni' : 'train', val, v('dal')); return flash(ok, true);
+  }
+  const from = v('from'), to = v('to');
+  if (!v('name')) return flash('Scrivi un nome');
+  if (!isDay(from) || (to && !isDay(to))) return flash('Controlla le date');
+  if (to && to < from) return flash('L’ultimo giorno deve venire dopo il primo');
+  if (k === 'orvac') {
+    const nid = id || 'v-' + uid(); lastDel = ['many', [[nid, S.settings[nid] || null, 'settings']]];
+    sheet = sheetBack(); putMany([[nid, { name: v('name'), from, to: to || from, allen: !!fd.get('allen') }, 'settings']]); return flash('Vacanza salvata', true);
+  }
+  const wd = fd.getAll('wd').map(Number), n = Math.round(+v('n')), t = v('t'), end = v('end'), list = orari(today).rec, old = list.find(r => r.id === id);
+  if (!wd.length) return flash('Scegli almeno un giorno');
+  if (!(n >= 1 && n <= 30)) return flash('Scrivi un numero di settimane da 1 a 30');
+  if (end && (!t || end <= t)) return flash('L’ora di fine deve essere dopo quella di inizio');
+  const r = { id: old ? old.id : uid(), name: v('name'), area: v('area'), t, end, from, to: to || null, move: !!fd.get('move'), off: !!fd.get('off'), weekdays: wd, ...(n > 1 ? { every: n, anchor: from } : {}) };
+  setOrari('rec', old ? list.map(x => x === old ? r : x) : [...list, r], today); flash(ok, true);
+}
+
 // Griglia di un mese (off = mesi da oggi). Nel widget ce ne sono tre affiancate (precedente, attuale,
 // successivo) così, trascinando col dito, il mese vicino entra mentre l'attuale esce.
 function calGrid(off, hidden) {
@@ -1824,7 +1968,7 @@ function calGrid(off, hidden) {
   const start = monday(first), weeks = Math.ceil((((first.getDay() + 6) % 7) + dim) / 7);
   const byDay = {};
   // Impegni di un giorno: pallini sotto il numero. Quelli su più giorni diventano barre (spanLanes).
-  for (const [id, t] of Object.entries(S.tasks)) if (t.date && lastDay(t) === t.date) (byDay[t.date] = byDay[t.date] || []).push({ ...t, rem: isRem(id) });
+  for (const [id, t] of attive()) if (t.date && lastDay(t) === t.date) (byDay[t.date] = byDay[t.date] || []).push({ ...t, rem: isRem(id) });
   const spans = spanLanes(iso(start), iso(addD(start, weeks * 7 - 1)));
   // Calendario: più blu = più abitudini; oggi con il bordo d'oro; segni e barre per le attività inserite.
   const cells = [...Array(weeks * 7)].map((_, i) => {
@@ -1844,7 +1988,7 @@ function viewMese() {
     <p class="cleg small faint"><span>${getTheme() === 'red' ? 'Più rosso' : 'Più blu'} = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk rm"></i>reminder</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
   // Scadenze.
   // Nel mese corrente anche le prossime scadenze in arrivo (es. all'inizio del mese dopo).
-  const open = Object.entries(S.tasks).filter(([, t]) => t.dl && t.date && !t.done && (t.date.slice(0, 7) === mk || (monthOff === 0 && t.date >= today))).sort((a, b) => a[1].date.localeCompare(b[1].date));
+  const open = attive().filter(([, t]) => t.dl && t.date && !t.done && (t.date.slice(0, 7) === mk || (monthOff === 0 && t.date >= today))).sort((a, b) => a[1].date.localeCompare(b[1].date));
   const next = open.filter(([, t]) => t.date >= today).concat(open.filter(([, t]) => t.date < today));
   const sc = next.length ? `<ul class="sl">${next.slice(0, 2).map(([, t]) => { const d = parse(t.date); return `<li><b><strong>${d.getDate()} ${MM[d.getMonth()].slice(0, 3)}</strong> · ${esc(t.title)}</b></li>`; }).join('')}</ul>`
     : '<p class="small mutd" style="margin:0">Nessuna scadenza.</p>';
@@ -1855,24 +1999,25 @@ function viewMese() {
   // Statistiche: barre per abitudine.
   const st = habitStats(days);
   const bars = `<div class="bars">${st.map(s => `<div class="bar"><i style="height:${Math.max(4, s.pct)}%"></i><span>${esc(cap(s.k).slice(0, 2))}</span></div>`).join('')}</div>`;
-  // Impegni fissi.
-  const fx = `<ul class="fl">${fixedSummary().filter(([n]) => n !== 'Università').map(([n, w]) => `<li>${esc(n.split(' ')[0])} · ${esc(w)}</li>`).join('')}</ul>`;
+  // Orari e vacanze: la prossima pausa, poi gli impegni fissi.
+  const OT = orari(today).train, tn = ORD.filter(w => OT[w]).map(w => OT[w].name.replace(/\s*\(.*\)$/, '')), pr = prossime(1)[0], fx = `<ul class="fl">${pr ? `<li>${pr[1] < today ? `${esc(pr[0])} fino al ${gma(pr[2])}` : `${gma(pr[1]).replace(/ \d{4}$/, '')} · ${esc(pr[0])}`}</li>` : ''}${fixedSummary().slice(0, -[...new Set(tn)].length || undefined).slice(0, 3).map(([n, w]) => `<li>${esc(n.split(' ')[0])} · ${esc(w)}</li>`).join('')}${tn.length ? `<li>Allenamenti · ${daysTxt(ORD.filter(w => OT[w]))}</li>` : ''}</ul>`;
   return widget('a-cal', 'day', 'cal', 'Calendario', `<span class="meta">abitudini ${pct === null ? '—' : pct + '%'}</span>`, cal)
     + widget('a-sc', 'deadlines', 'flag', 'Scadenze', badge(open.length), sc)
     + widget('a-ob', 'goals', 'target', 'Obiettivi', goals.length ? `<span class="meta">${gd} di ${goals.length}</span>` : '', ob)
     + widget('a-st', 'stats', 'bars', 'Statistiche', '', bars)
-    + widget('a-fx', 'fixed', 'pin', 'Impegni fissi', '', fx);
+    + widget('a-fx', 'fixed', 'sun', 'Orari e vacanze', '', fx);
 }
 
 // Icona e riga di riepilogo di ogni pannello.
 const PANEL_ICON = { finup: 'fin', fintel: 'fin', ring: 'target', habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
-  whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', fixed: 'pin' };
+  whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', fixed: 'sun', oruni: 'cal', ortrain: 'dumbbell', orrec: 'pin', orvac: 'sun' };
 const longDate = d => `${GG[d.getDay()]} ${d.getDate()} ${MM[d.getMonth()]}`;
 const impegni = n => n === 1 ? '1 impegno' : `${n} impegni`;
 // "2 impegni · 1 reminder": i reminder non contano come impegni.
 function dayCount(d) {
   const it = dayPlan(d), r = it.filter(x => x.rem).length;
-  return impegni(it.length - r) + (r ? ` · ${r} reminder` : '');
+  const lib = libero(iso(d));
+  return (lib ? lib.n + ' · ' : '') + impegni(it.length - r) + (r ? ` · ${r} reminder` : '');
 }
 function panelSub(p) {
   const d = new Date(), ds = iso(d), days = weekDays(), { first, mk } = monthInfo();
@@ -1880,14 +2025,17 @@ function panelSub(p) {
     case 'ring': return longDate(d);
     case 'agenda': return `${longDate(d)} · ${dayCount(d)}`;
     case 'prio': return longDate(d);
-    case 'late': { const n = Object.values(S.tasks).filter(t => t.date && lastDay(t) < ds && !t.done).length; return n ? `${n} da recuperare` : 'Tutto in pari'; }
-    case 'tomorrow': return longDate(addD(d, 1));
+    case 'late': { const n = lateTasks(ds).length; return n ? `${n} da recuperare` : 'Tutto in pari'; }
+    case 'tomorrow': { const lib = libero(iso(addD(d, 1))); return longDate(addD(d, 1)) + (lib ? ' · ' + lib.n : ''); }
     case 'whab': { const pc = pctOf(days); return `${weekRange(days[0])}${pc === null ? '' : ' · ' + pc + '%'}`; }
     case 'wdays': return weekRange(days[0]);
     case 'day': { const sd = parse(selDay || ds); return dayCount(sd); }
     case 'deadlines': return cap(MM[first.getMonth()]) + ' ' + first.getFullYear();
     case 'goals': { const g = Object.values(S.goals).filter(x => x.month === mk); return g.length ? `${g.filter(x => x.done).length} di ${g.length} raggiunti` : cap(MM[first.getMonth()]); }
-    case 'fixed': return 'Da config.js';
+    case 'fixed': return 'Università, allenamenti, feste';
+    case 'oruni': case 'ortrain': return 'Settimana tipo';
+    case 'orrec': return 'Ogni settimana, o ogni tante';
+    case 'orvac': return 'Dal primo all’ultimo giorno';
     case 'menu': return 'Versione ' + VERSION;
     case 'fintel': return 'Solo da guardare, protette da password';
     case 'finup': return 'Revolut e Trade Republic, in Excel o CSV';
@@ -1901,7 +2049,7 @@ function openSheet(s) {
   if (s.kind === 'page') app.querySelector('.page [data-act=close]')?.focus({ preventScroll: true });
 }
 // Un pannello aperto sopra una schermata intera, chiudendosi, torna a quella schermata.
-const sheetBack = () => sheet?.back ? { kind: 'page', p: sheet.back } : null;
+const sheetBack = () => sheet?.back ? { kind: 'page', p: sheet.back } : sheet?.from ? { kind: 'panel', p: sheet.from } : null;
 // Schermata intera: esce verso destra e la pagina sotto torna al suo posto.
 const PAGE_MS = 340;
 let leaving = false;
@@ -1953,6 +2101,7 @@ function sheetView() {
     <label class="cb norem"><input type="checkbox" name="dl"${t.dl ? ' checked' : ''}> È una scadenza (esame, consegna)</label>
     <p class="hint norem">Più giorni: “Fino al” è l'ultimo giorno; “Dalle” vale per il primo, “alle” per l'ultimo.</p>
     ${si >= 0 && nx > 1 ? `<div class="row"><label class="tl">Cambia<select name="scope" aria-label="A quali ripetizioni applicare la modifica"><option value="una">solo questa volta</option><option value="poi">questa e le successive (${nx})</option></select></label></div>` : ''}
+    ${si >= 0 && sr.length > 1 && !isRem(sheet.id) ? `<label class="cb norem"><input type="checkbox" name="ripoff"${saltaFeste(sheet.id) ? ' checked' : ''}> Salta festività e vacanze (tutte le volte)</label>` : ''}
     <div class="row end">${sr.length > 1 && si >= 0 ? `<button type="button" class="ghost" data-act="del" data-id="${sheet.id}">Elimina…</button>` : ''}<button type="button" class="ghost" data-act="close">Annulla</button><button class="primary">Salva</button></div></form>`;
   }
   if (sheet.kind === 'rip') {   // eliminare un impegno che si ripete
@@ -1967,7 +2116,7 @@ function sheetView() {
     label = x.n;
     body = sheetHead(x.train ? 'dumbbell' : 'pin', x.n, `${longDate(d)} · di solito alle ${x.t0}`) + `<form data-form="fxtime" data-d="${sheet.ds}" data-k="${esc(sheet.k)}">
     <div class="row"><button type="button" class="ghost" data-act="fxskip">Salta solo ${when}</button></div>
-    <div class="row"><label class="tl">Nuovo orario<input type="time" name="t" value="${esc(x.skip ? x.t0 : x.t)}" required></label><button class="primary">Sposta solo ${when}</button></div>
+    ${x.uni ? '' : `<div class="row"><label class="tl">Nuovo orario<input type="time" name="t" value="${esc(x.skip ? x.t0 : x.t)}" required></label><button class="primary">Sposta solo ${when}</button></div>`}
     ${x.ov ? '<div class="row"><button type="button" class="ghost" data-act="fxreset">Ripristina come al solito</button></div>' : ''}
     <div class="row end"><button type="button" class="ghost" data-act="close">Annulla</button></div></form>`;
   }
@@ -2110,6 +2259,10 @@ app.addEventListener('click', async e => {
   else if (a === 'pushon') pushOn();
   else if (a === 'pushtest') pushTest();
   else if (a === 'fx') openSheet({ kind: 'fx', ds: b.dataset.d, k: b.dataset.k });
+  else if (a === 'orapri') openSheet({ kind: 'panel', p: b.dataset.p, id: b.dataset.id || '', from: 'fixed' });
+  else if (a === 'orclr') { for (const n of ['s', 'e', 'n']) { const x = b.form.elements[n + b.dataset.w]; if (x) x.value = ''; } }
+  else if (a === 'ordel' && S.settings[id]) { lastDel = ['many', [[id, S.settings[id], 'settings']]]; if (sheet?.from) sheet = sheetBack(); putMany([[id, null, 'settings']]); flash('Eliminato', true); }
+  else if (a === 'orrecdel') { const t = iso(new Date()); setOrari('rec', orari(t).rec.filter(r => r.id !== id), t); flash('Impegno fisso tolto da oggi', true); }
   else if (a === 'fxskip' && sheet?.kind === 'fx') { setFx(sheet.ds, sheet.k, { skip: true }); flash('Saltato solo per questo giorno'); }
   else if (a === 'fxreset' && sheet?.kind === 'fx') { setFx(sheet.ds, sheet.k, null); flash('Ripristinato'); }
   else if (a === 'mv' && S.tasks[id]) {
@@ -2127,7 +2280,7 @@ app.addEventListener('click', async e => {
     if (qLen()) await flush();
     if (qLen() && !(Date.now() - (flush.warn || 0) < 8000)) { flush.warn = Date.now(); flash(`${quante(qLen(), 'modifica non è ancora online', 'modifiche non sono ancora online')}: tocca di nuovo Esci per perderle`, false, 7000); return; }
     for (const k of Object.keys(Q)) { delete Q[k]; qSave(k); }
-    await finLogout(); await sb.auth.signOut(); user = null; for (const k of ['days', 'tasks', 'goals']) S[k] = {}; try { localStorage.removeItem(CACHE); } catch (x) {} render(true); }
+    await finLogout(); await sb.auth.signOut(); user = null; for (const k of ['days', 'tasks', 'goals', 'settings']) S[k] = {}; try { localStorage.removeItem(CACHE); } catch (x) {} render(true); }
   else if (a === 'export') {
     const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), ...S }, null, 2)], { type: 'application/json' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'agenda-backup-' + iso(new Date()) + '.json'; link.click();
@@ -2357,6 +2510,7 @@ app.addEventListener('submit', async e => {
   }
   if (f.dataset.form === 'finpw') return finSetPw(String(fd.get('pw')), String(fd.get('pw2')));
   if (f.dataset.form === 'finopenpw') return finPwEnter(String(fd.get('pw')));
+  if (['oruni', 'ortrain', 'orrec', 'orvac'].includes(f.dataset.form)) return orariSubmit(f, fd);
   if (f.dataset.form === 'fxtime') { const t = String(fd.get('t') || ''); if (t) { setFx(f.dataset.d, f.dataset.k, { t }); flash('Orario cambiato solo per questo giorno'); } return; }
   const raw = String(fd.get('title') || '').trim(), title = (f.dataset.form === 'task' && parseQuick(raw)?.title) || raw; if (!title) return;
   if (f.dataset.form === 'task' || f.dataset.form === 'edit') {
@@ -2365,8 +2519,9 @@ app.addEventListener('submit', async e => {
       const r = ripGet(f), err = ripErr(r); if (err) { flash(err); return; }
       const g = 'rip-' + uid(), rem = !!fd.get('rem'), len = v.endDate ? daysBetween(v.date, v.endDate) : 0;
       const l = r.list.map(ds => [`${rem ? 'rem-' : ''}${g}-${ds.replace(/-/g, '')}`, { ...v, date: ds, endDate: len ? iso(addD(parse(ds), len)) : '' }]);
-      sheet = null; lastDel = ['many', l.map(x => [x[0], null])]; putMany(l); f.reset();
-      flash(l.length === 1 ? 'Aggiunto' : `Aggiunto ${l.length} volte`, true);
+      if (fd.get('ripoff') && !rem) l.push(['r-' + g, { off: true }, 'settings']);
+      const n = r.list.length; sheet = null; lastDel = ['many', l.map(x => [x[0], null, x[2]])]; putMany(l); f.reset();
+      flash(n === 1 ? 'Aggiunto' : `Aggiunto ${n} volte`, true);
     };
     // Modifica di "questa e le successive": stesso spostamento in giorni per tutte, le spunte restano.
     const ripEdit = v => {
@@ -2405,6 +2560,7 @@ app.addEventListener('submit', async e => {
     const v = { title, time, end, endDate, area: fd.get('area') || 'pers', dl: !!fd.get('dl') };
     if (f.dataset.form === 'edit') {
       const id = f.dataset.id; if (!S.tasks[id]) return;
+      if (f.elements.ripoff && !!fd.get('ripoff') !== saltaFeste(id)) put('settings', 'r-' + serieOf(id), fd.get('ripoff') ? { off: true } : null, true);
       if (poi) return ripEdit({ ...v, date });
       sheet = null;
       if (isRem(id)) { put('tasks', uid(), { ...v, date, done: false }); put('tasks', id, null); }   // da reminder ad attività normale
