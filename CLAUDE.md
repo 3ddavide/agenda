@@ -72,6 +72,9 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   **Ogni schermata sta in una visuale senza scorrere** (`onePage`, richiesta dell'utente): comandi in alto, tre numeri, poi un grafico
   alla volta scelto con i pulsanti (`pgTab`); sul computer i grafici sono tutti visibili. In Abitudini, toccando un giorno del
   calendario i cerchi in alto passano a quel giorno per correggerlo; in Allenamenti si tocca un giorno (`trDay`) e sotto c'è il dettaglio.
+- **Grafici da leggere col dito** (`sc`, `scShow`, `scEnd`): scorrendo su `.wc` (o passando il mouse) cambiano solo barra scelta e scritta (`data-t`, `data-s` su ogni barra),
+  la pagina si ridisegna al rilascio; in `.yr` (Anno) si legge un giorno. Dentro i grafici il gesto "indietro" non parte. Un grafico nuovo a barre deve avere `data-t`/`data-s`.
+- **Tutte le prove insieme**: `_prova/build-tutte.py` → `tutte.html` (circa un minuto e mezzo, `ESITI`, `FINE`); ogni gruppo su un indirizzo `pN.localhost`, così i dati non si mescolano.
 - **Scrittura veloce** (`parseQuick`, `quickFill`): in "Aggiungi attività" riconosce giorno, ora, periodo, area, reminder e scadenza.
 - **Settimana a orari** (`hoursView`, solo computer, scelta in `agenda-vista-pc`): attività trascinabili su giorno e ora, impegni fissi
   solo sull'ora (salvati in `fx`), clic su uno spazio vuoto = nuova attività.
@@ -84,7 +87,10 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - **Settimana** (`viewSett`): Abitudini (griglia pallini con tutte le abitudini: riga dei giorni ferma,
   righe che scorrono, se ne vedono 3 e mezza; percentuale),
   Giorni (largo, impegno principale per giorno: `mainOf`, e quanti altri), Allenamenti (largo, fatti/previsti da piano
-  in config.js + abitudine `allen`). **Prima o poi** e **Review** tolti il 27/12/2026: l'utente non li usava mai.
+  in config.js + abitudine `allen`). **In arrivo** (`soon`, `soonView`: reminder e scadenze da oggi) e
+  **Settimane in arrivo** (`weeksAhead`, `weeksView`, tappa 5: le prossime 8 da lunedì, sempre da oggi e non dalla settimana guardata; ore da `areaHours`; piena = almeno 6 ore
+  più del solito o almeno 2 scadenze, segno d'oro). I conti si rifanno solo quando cambia `rev`: chi modifica `S` fuori da `record`/`loadAll` deve aumentarlo.
+  **Prima o poi** e **Review** tolti il 27/12/2026: l'utente non li usava mai.
 - **Mese** (`viewMese`): Calendario 2×2 (sfondo più blu = più abitudini, oggi con il bordo d'oro, un
   segno per attività inserita (`dayMarks`: pallino = impegno, lineetta = scadenza aperta, max 4
   e poi "+"; gli impegni fissi non contano; gli impegni su più giorni sono invece una lineetta arrotondata

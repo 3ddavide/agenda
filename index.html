@@ -218,7 +218,7 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 /* Vetro (tema scuro): la luce blu viene dall'alto a sinistra e sfuma da un riquadro all'altro.
    a = quanta luce nell'angolo più illuminato, b = nell'angolo opposto; --k = intensità generale (0 nel tema chiaro). */
 .w.a-hab,.w.a-cal,.pcard.lit{--a:.42;--b:.15;--g:125deg}.w.a-ag,.w.a-gi{--a:.30;--b:.08;--g:160deg}
-.w.a-ac,.w.a-al{--a:.17;--b:.08}.w.a-pr{--a:.12;--b:.06}.w.a-so,.w.a-sc{--a:.13;--b:.05}.w.a-st{--a:.09;--b:.04}.w.a-pd,.w.a-ob,.w.a-fx{--a:.08;--b:.04}
+.w.a-ac,.w.a-al{--a:.17;--b:.08}.w.a-pr{--a:.12;--b:.06}.w.a-so,.w.a-sc,.w.a-ar{--a:.13;--b:.05}.w.a-st{--a:.09;--b:.04}.w.a-pd,.w.a-ob,.w.a-fx,.w.a-se{--a:.08;--b:.04}
 .k3 div{--a:.22;--b:.12}.k3 div:nth-child(2){--a:.17;--b:.09}.k3 div:nth-child(3){--a:.13;--b:.07}.one .ptab{--a:.17;--b:.08;--g:100deg}
 option{background:var(--sheet)}
 /* Finanze (computer) */
@@ -320,8 +320,11 @@ button.findrop{cursor:pointer}.findrop b{font:700 24px/1.15 var(--cond);color:va
 .kn.txt{width:auto;padding:0 8px;font-size:12px;font-weight:700;border-radius:11px}
 
 /* Settimana: disposizione */
-.board.settimana{grid-template-rows:minmax(0,1fr) minmax(0,1.5fr) minmax(0,.62fr);grid-template-areas:"hab hab" "gi gi" "al al"}
-.board.settimana .a-hab{grid-area:hab}.a-gi{grid-area:gi}.a-al{grid-area:al}
+.board.settimana{grid-template-rows:minmax(0,.98fr) minmax(0,1.34fr) minmax(0,.78fr) minmax(0,.66fr);grid-template-areas:"hab hab" "gi gi" "ar al" "se se"}
+.board.settimana .a-hab{grid-area:hab}.a-gi{grid-area:gi}.a-ar{grid-area:ar}.a-al{grid-area:al}.a-se{grid-area:se}
+.wkb{flex:1;min-height:0;display:flex;gap:6px}.wkb span{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;padding-top:7px}.wkb i{flex:1;min-height:0;width:min(26px,100%);display:flex;align-items:flex-end}.wkb s{width:100%;border-radius:3px 3px 0 0;background:var(--solid)}.wkb em{font-style:normal;font-size:10.5px;line-height:14px;color:var(--mut)}
+.wkb u,.wc u,.fl0{display:block;width:6px;height:6px;border-radius:50%;background:var(--mark)}.wkb u{position:absolute;top:0}.wc u{position:absolute;top:0;left:50%;margin-left:-3px}.fl0{display:inline-block;margin-right:3px;vertical-align:1px}
+.wc,.yr{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.wread.prev .wbt{visibility:hidden}.yr i.cur{box-shadow:0 0 0 2px var(--ring)}
 .hg{flex:1;display:grid;grid-template-columns:4.4em repeat(7,minmax(0,1fr));align-items:center;justify-items:center;row-gap:2px;font-size:11.5px}
 .hgw{flex:1;min-height:0;display:flex;flex-direction:column}
 .hg.hgh{flex:none;padding-bottom:3px}
@@ -341,11 +344,11 @@ button.findrop{cursor:pointer}.findrop b{font:700 24px/1.15 var(--cond);color:va
 .gl li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gl li.past{color:var(--faint)}.gl li.past b{text-decoration:line-through}
 .gl li.td b,.gl li.td span{font-weight:800}
-.a-al .wb{flex-direction:row;align-items:center;gap:18px}.big{flex:none;display:flex;align-items:baseline;gap:2px}
-.big b{font:700 44px/1 var(--cond);color:var(--num)}
+.a-al .wb{justify-content:space-between;gap:4px}.big{flex:none;display:flex;align-items:baseline;gap:2px}
+.big b{font:700 38px/1 var(--cond);color:var(--num)}
 .big span{font-size:18px;color:var(--mut);font-weight:600}
-.tdots{flex:1;display:flex;justify-content:space-between;gap:5px}.tdots li{display:grid;justify-items:center;gap:5px;font-size:11.5px;color:var(--mut)}
-.tdots .pd2{width:15px;height:15px}
+.tdots{flex:none;display:flex;gap:7px}.tdots li{display:grid;justify-items:center;gap:3px;font-size:11px;line-height:1.1;color:var(--mut)}
+.tdots .pd2{width:13px;height:13px}
 .wh .hy{margin-left:auto}.wh .hy+.meta{margin-left:0}.a-pd .more{margin:auto 0 0}
 .wt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* iPhone stretti (375 px: mini, SE): widget un po' più compatti */
@@ -410,8 +413,8 @@ form:has([name=rem]:checked) .norem{display:none}
 @media (max-height:720px){
   .shell{height:auto;min-height:100dvh;max-height:none}
   .board.oggi,.board.settimana,.board.mese{grid-template-rows:auto;grid-auto-rows:minmax(150px,auto)}
-  .board.oggi .a-hab{min-height:128px}.board .a-al{min-height:96px}
-  .board.mese .a-cal{min-height:330px}.board.settimana .a-gi{min-height:300px}
+  .board.oggi .a-hab{min-height:128px}.board .a-se{min-height:112px}
+  .board.mese .a-cal{min-height:330px}.board.settimana .a-gi{min-height:250px}.board.settimana .a-ar,.board.settimana .a-al{min-height:0}
   .pager{flex:none}.trk{align-items:flex-start}
 }
 @media (min-width:700px){.shell{padding-top:28px}}
@@ -519,6 +522,7 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 /* Agenda nei pannelli: orari grandi, niente pallini colorati, passati barrati */
 .sheet .ag li{grid-template-columns:3.4em minmax(0,1fr) auto;padding:12px 0}
 .sheet .ag .dot{display:none}
+.sheet .agd li{grid-template-columns:4.4em minmax(0,1fr) auto}
 .sheet .ag .tm{font-size:17px}
 .sheet .ag .tt{font-size:16px;font-weight:500}
 .ag li.past .tm,.ag li.past .nm{color:var(--faint);text-decoration:line-through}
@@ -581,8 +585,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-27.6"></script>
+<script src="config.js?v=2026-12-27.7"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-27.6"></script>
+<script src="app.js?v=2026-12-27.7"></script>
 </body>
 </html>
