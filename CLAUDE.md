@@ -160,6 +160,12 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   Modifica: "solo questa volta" o "questa e le successive"; × apre la scelta (`sheet.kind = 'rip'`). In sospeso (`lateTasks`, copiata in `index.ts`)
   conta solo l'ultima volta mancata di ogni serie. La scrittura veloce capisce "ogni lunedì e giovedì", "ogni 2 settimane", "fino al 30 giugno".
   `loadAll` legge a pagine (`readAll`) perché Supabase dà al massimo 1000 righe per volta.
+- **Salvataggio** (`record`, `flush`, `loadAll` in `app.js`): ogni modifica entra in una coda sul dispositivo (localStorage `agenda-coda-<utente>/<tabella>/<id>`)
+  ed esce solo quando il database conferma; senza rete riprova da sola (evento `online`, riapertura, ogni 20 s). Si mandano **solo i campi cambiati**: per `days` si
+  rilegge il giorno online e si uniscono le chiavi (`dayDiff`, `dayApply`), così telefono e computer non si cancellano a vicenda. Le letture mettono la coda sopra
+  ai dati online. Mai scrivere su Supabase saltando `put`/`putMany`. "Esci" avvisa se ci sono modifiche in attesa.
+- **Backup**: "Ripristina backup" nelle Impostazioni (`bkRead`, `bkView`, `bkGo`): file controllato campo per campo, si recupera ciò che manca o si riporta indietro
+  ciò che è diverso; non cancella mai niente. Prove: `_prova/build-dati.py` → `dati-prove.html` (rete che cade, due dispositivi) e `dati-funzioni.html`.
 - `goals`: obiettivi del mese con `month` ("AAAA-MM").
 - `fin_summary` (chiave `user_id`, `migrazione_finanze.sql`): riassunto cifrato delle finanze (`data`, `iv`, `salt`, `iter`), illeggibile senza password.
 - `push_subs` (chiave `endpoint`): iscrizioni alle notifiche push del telefono

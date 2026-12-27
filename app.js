@@ -33,8 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-27.2';
-const chain = {};
+const VERSION = '2026-12-27.3';
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
 function cacheSave() { try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) {} }
@@ -48,30 +47,118 @@ function toRow(col, id, v) {
   if (col === 'tasks') return { ...base, id, title: v.title, date: v.date || null, time: v.time || null, end_time: v.end || null, end_date: v.endDate || null, area: v.area || 'pers', dl: !!v.dl, done: !!v.done };
   return { ...base, id, title: v.title, month: v.month, area: v.area || 'pers', done: !!v.done };
 }
-async function write(col, id, val) {
-  const q = sb.from(col);
-  const r = val === null
-    ? await q.delete().eq(KEY[col], id)
-    : await q.upsert(toRow(col, id, val), { onConflict: col === 'days' ? 'user_id,date' : 'id' });
-  if (r.error) throw r.error;
+// Coda delle modifiche: ognuna resta scritta sul dispositivo finché il database non conferma, così senza internet
+// non si perde niente. Si manda solo ciò che è cambiato: due dispositivi sullo stesso giorno non si cancellano a vicenda.
+// Q['colonna/id'] = { full: riga intera } | { del: 1 } | { p: solo i campi cambiati }.
+const Q = {}, readers = new Set(), isObj = o => !!o && typeof o === 'object' && !Array.isArray(o), same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const qKey = k => `agenda-coda-${user.id}/${k}`, qLen = () => Object.keys(Q).length;
+let qOff = false, qErr = '', qRun = null;
+function qLoad() {
+  for (const k in Q) delete Q[k];
+  try { const pre = qKey(''); for (const k of Object.keys(localStorage)) if (k.startsWith(pre)) Q[k.slice(pre.length)] = JSON.parse(localStorage.getItem(k)); } catch (e) { console.error(e); }
 }
+function qSave(k) { try { if (Q[k]) localStorage.setItem(qKey(k), JSON.stringify(Q[k])); else localStorage.removeItem(qKey(k)); } catch (e) { console.error(e); } }
+// Differenze di un giorno: h e fx per chiave (null = tolta), priorità per posizione.
+function dayDiff(a = {}, b = {}) {
+  const p = {};
+  for (const f of ['h', 'fx']) for (const k of new Set([...Object.keys(a[f] || {}), ...Object.keys(b[f] || {})])) if (!same(a[f]?.[k], b[f]?.[k])) (p[f] = p[f] || {})[k] = b[f]?.[k] ?? null;
+  for (const f of ['top', 'topd']) for (const i of [0, 1, 2]) if ((a[f]?.[i] || '') !== (b[f]?.[i] || '')) (p[f] = p[f] || {})[i] = b[f]?.[i] ?? (f === 'top' ? '' : false);
+  return p;
+}
+function dayApply(row, p) {
+  const r = { ...row };
+  for (const f of ['h', 'fx']) if (p[f]) { r[f] = { ...(r[f] || {}) }; for (const [k, v] of Object.entries(p[f])) if (v === null) delete r[f][k]; else r[f][k] = v; }
+  if (r.fx && !Object.keys(r.fx).length) r.fx = null;
+  for (const [f, z] of [['top', ''], ['topd', false]]) if (p[f]) { r[f] = [0, 1, 2].map(i => r[f]?.[i] ?? z); for (const [i, v] of Object.entries(p[f])) r[f][i] = v; }
+  return r;
+}
+function qJoin(col, a, b) {   // due modifiche alla stessa riga, una dopo l'altra
+  if (!a || !b.p) return b;
+  if (a.del) return a;
+  if (a.full) return { full: { ...a.full, ...b.p } };
+  if (col !== 'days') return { p: { ...a.p, ...b.p } };
+  const p = { ...a.p }; for (const f in b.p) p[f] = { ...(p[f] || {}), ...b.p[f] };
+  return { p };
+}
+const qApply = (col, row, id, e) => e.del ? null : e.full ? e.full : col === 'days' ? dayApply(row || { date: id, h: {} }, e.p) : row ? { ...row, ...e.p } : null;
+function record(col, id, old, val, whole) {
+  let e;
+  if (val === null) e = { del: 1 };
+  else if (col === 'days') e = { p: dayDiff(old, val) };
+  else if (!old || whole) e = { full: toRow(col, id, val) };
+  else { const a = toRow(col, id, old), b = toRow(col, id, val); e = { p: Object.fromEntries(Object.entries(b).filter(([k, v]) => !same(a[k], v))) }; }
+  if (e.p && !Object.keys(e.p).length) return;
+  const k = col + '/' + id;
+  Q[k] = qJoin(col, Q[k], e); qSave(k);
+  for (const L of readers) L[k] = qJoin(col, L[k], e);   // vale anche per le letture già partite
+}
+const fromRow = {
+  days: r => ({ h: r.h || {}, ...(r.top ? { top: r.top } : {}), ...(r.topd ? { topd: r.topd } : {}), ...(r.fx ? { fx: r.fx } : {}) }),
+  tasks: r => ({ title: r.title, date: r.date, time: r.time || '', end: r.end_time || '', endDate: r.end_date || '', area: r.area, dl: r.dl, done: r.done }),
+  goals: r => ({ title: r.title, month: r.month, area: r.area, done: r.done }),
+};
+const ask = async q => { const r = await q; if (r.error) throw Object.assign(new Error(r.error.message || 'errore'), { net: !r.error.code && !(r.status >= 400) }); return r.data; };
+async function sendDays(ids, L) {   // si legge il giorno com'è adesso online e si aggiungono solo le modifiche
+  const got = Object.fromEntries((await ask(sb.from('days').select('*').in('date', ids))).map(r => [r.date, r]));
+  const rows = ids.map(ds => { const r = dayApply(got[ds] || { date: ds, h: {} }, L['days/' + ds].p); return toRow('days', ds, r); });
+  await ask(sb.from('days').upsert(rows, { onConflict: 'user_id,date' }));
+  return rows;
+}
+// Svuota la coda. Senza rete si ferma e riprova da sola; un errore su una riga non blocca le altre.
+function flush() { return qRun = qRun || flushAll().finally(() => { qRun = null; }); }
+async function flushAll() {
+  const who = user?.id, bad = new Set(), had = qLen(); let moved = false;
+  const work = async (list, fn) => {
+    const L = Object.fromEntries(list.map(k => [k, Q[k]]));
+    try {
+      const rows = await fn(list.map(k => k.slice(k.indexOf('/') + 1)), L);
+      if (user?.id !== who) return;
+      for (const k of list) if (Q[k] === L[k]) { delete Q[k]; qSave(k); }
+      if (rows) for (const r of rows) {   // il giorno può contenere anche ciò che ha scritto l'altro dispositivo
+        const e = Q['days/' + r.date], v = fromRow.days(e ? qApply('days', r, r.date, e) : r);
+        if (dayDiffers(S.days[r.date], v)) { S.days[r.date] = v; moved = true; }
+      }
+    } catch (e) {
+      if (e.net) throw e;
+      if (list.length > 1) { for (const k of list) if (Q[k]) await work([k], fn); return; }
+      console.error(e); bad.add(list[0]); qErr = e.message;
+    }
+  };
+  qErr = '';
+  try {
+    for (;;) {
+      const ks = Object.keys(Q).filter(k => !bad.has(k)); if (!ks.length || user?.id !== who || !who) break;
+      const pick = f => ks.filter(f).slice(0, 100), days = pick(k => k.startsWith('days/'));
+      if (days.length) await work(days, sendDays);
+      for (const col of ['tasks', 'goals']) {
+        const mine = f => pick(k => k.startsWith(col + '/') && f(Q[k] || {})), full = mine(e => e.full), part = mine(e => e.p), del = mine(e => e.del);
+        if (full.length) await work(full, async (ids, L) => { await ask(sb.from(col).upsert(ids.map(i => L[col + '/' + i].full), { onConflict: 'id' })); });
+        for (const k of part) if (Q[k]) await work([k], async (ids, L) => { await ask(sb.from(col).update(L[k].p).eq('id', ids[0])); });
+        if (del.length) await work(del, async ids => { await ask(sb.from(col).delete().in('id', ids)); });
+      }
+    }
+    if (qErr) flash('Non salvato online: resta su questo dispositivo. ' + qErr.slice(0, 80), false, 6000);
+    else if (qOff && had) flash('Tutto salvato online');
+    qOff = false;
+  } catch (e) {
+    if (!qOff) flash('Senza rete: salvato qui, parte da solo quando torna', false, 3500);
+    qOff = true;
+  }
+  if (user?.id !== who) return;
+  if (moved) { cacheSave(); render(); }
+  if (qLen()) { clearTimeout(flush.t); flush.t = setTimeout(() => { if (user && qLen()) flush(); }, 20000); }
+}
+const dayDiffers = (a, b) => Object.keys(dayDiff(a, b)).length > 0;
 function put(col, id, val, quiet) {
+  record(col, id, S[col][id], val);
   if (val === null) delete S[col][id]; else S[col][id] = val;
   if (!quiet) render(true);
-  cacheSave();
-  const k = col + '/' + id;
-  chain[k] = (chain[k] || Promise.resolve()).then(() => write(col, id, val)).catch(e => { console.error(e); flash('Non salvato: controlla la connessione'); });
+  cacheSave(); flush();
 }
-// Più attività in una volta sola (impegni che si ripetono): list = [[id, valore o null per eliminare]].
+// Più righe in una volta sola: list = [[id, valore o null per eliminare]] (attività) oppure [[id, valore, raccolta]].
 function putMany(list) {
-  for (const [id, v] of list) if (v === null) delete S.tasks[id]; else S.tasks[id] = v;
-  render(true); cacheSave();
-  const up = list.filter(x => x[1] !== null).map(([id, v]) => toRow('tasks', id, v)), del = list.filter(x => x[1] === null).map(x => x[0]);
-  const p = Promise.all(list.map(([id]) => chain['tasks/' + id])).then(async () => {
-    if (up.length) { const r = await sb.from('tasks').upsert(up, { onConflict: 'id' }); if (r.error) throw r.error; }
-    for (let i = 0; i < del.length; i += 50) { const r = await sb.from('tasks').delete().in('id', del.slice(i, i + 50)); if (r.error) throw r.error; }
-  }).catch(e => { console.error(e); flash('Non salvato: controlla la connessione'); });
-  for (const [id] of list) chain['tasks/' + id] = p;
+  for (const [id, v, col = 'tasks'] of list) { record(col, id, S[col][id], v, true); if (v === null) delete S[col][id]; else S[col][id] = v; }
+  render(true); cacheSave(); flush();
 }
 function setDay(ds, patch, quiet) { put('days', ds, { ...(S.days[ds] || {}), ...patch }, quiet); }
 
@@ -123,21 +210,85 @@ async function readAll(col) {
     if (r.data.length < 1000) return { data, error: null };
   }
 }
+let loadN = 0, loadOk = 0;
 async function loadAll() {
-  const res = await Promise.all(['days', 'tasks', 'goals'].map(readAll));
-  const bad = res.find(r => r.error);
-  if (bad) { note.textContent = 'Non riesco a leggere i dati (' + bad.error.message + ').'; return; }
-  const [d, t, g] = res.map(r => r.data);
-  const srv = {
-    days: Object.fromEntries(d.map(r => [r.date, { h: r.h || {}, ...(r.top ? { top: r.top } : {}), ...(r.topd ? { topd: r.topd } : {}), ...(r.fx ? { fx: r.fx } : {}) }])),
-    tasks: Object.fromEntries(t.map(r => [r.id, { title: r.title, date: r.date, time: r.time || '', end: r.end_time || '', endDate: r.end_date || '', area: r.area, dl: r.dl, done: r.done }])),
-    goals: Object.fromEntries(g.map(r => [r.id, { title: r.title, month: r.month, area: r.area, done: r.done }])),
+  const me = ++loadN, who = user.id, L = JSON.parse(JSON.stringify(Q)), cols = ['days', 'tasks', 'goals'];
+  readers.add(L);
+  try {
+    const res = await Promise.all(cols.map(readAll)), bad = res.find(r => r.error);
+    if (user?.id !== who || me < loadOk) return;   // è già arrivata una lettura più recente
+    if (bad) { if (!qOff && bad.error.code) note.textContent = 'Non riesco a leggere i dati (' + bad.error.message + ').'; return; }
+    loadOk = me;
+    const rows = Object.fromEntries(cols.map((c, i) => [c, Object.fromEntries(res[i].data.map(r => [r[KEY[c]], r]))]));
+    // Le modifiche non ancora arrivate online (o fatte durante la lettura) restano sopra ai dati letti.
+    for (const [k, e] of Object.entries(L)) { const i = k.indexOf('/'), c = k.slice(0, i), id = k.slice(i + 1), r = qApply(c, rows[c][id], id, e); if (r) rows[c][id] = r; else delete rows[c][id]; }
+    const srv = Object.fromEntries(cols.map(c => [c, Object.fromEntries(Object.entries(rows[c]).map(([id, r]) => [id, fromRow[c](r)]))]));
+    await recoverLocal(srv);
+    if (user?.id !== who) return;
+    // Modifiche fatte mentre il recupero salvava.
+    for (const [k, e] of Object.entries(L)) if (k.startsWith('days/') && e.p) { const id = k.slice(5); srv.days[id] = fromRow.days(dayApply(srv.days[id] || { h: {} }, e.p)); }
+    note.textContent = '';
+    if (cols.every(c => same(sorted(S[c]), sorted(srv[c])))) return;   // niente di nuovo: non si ridisegna
+    Object.assign(S, srv); cacheSave(); render();
+  } finally { readers.delete(L); }
+}
+const sorted = o => Object.keys(o).sort().map(k => [k, Object.entries(o[k]).filter(x => x[1] !== undefined).sort((a, b) => a[0] < b[0] ? -1 : 1)]);
+const sync = () => { if (user) { if (qLen()) flush(); loadAll(); } };
+
+// ---------- Ripristino del backup ----------
+// Il file viene controllato campo per campo; niente di ciò che c'è adesso viene cancellato.
+let bk = null;   // { name, when, miss, diff, err }
+const isDay = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && iso(parse(s)) === s, isHM = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+function bkClean(j) {
+  if (!isObj(j) || !isObj(j.days) || !isObj(j.tasks) || !isObj(j.goals)) throw new Error('Questo file non è un backup dell’agenda.');
+  const out = { days: {}, tasks: {}, goals: {} }, tx = s => typeof s === 'string' ? s.slice(0, 500) : '', ok = id => /^[\w-]{1,80}$/.test(id), ar = a => AREE[a] ? a : 'pers';
+  for (const [ds, v] of Object.entries(j.days)) if (isDay(ds) && isObj(v)) {
+    const d = { h: {} };
+    for (const [k, x] of Object.entries(isObj(v.h) ? v.h : {})) if (/^\w{1,40}$/.test(k) && k !== '__proto__' && (typeof x === 'boolean' || (typeof x === 'number' && x >= 0 && x <= 30) || (Array.isArray(x) && x.every(isHM)))) d.h[k] = x;
+    if (Array.isArray(v.top)) d.top = [0, 1, 2].map(i => tx(v.top[i]));
+    if (Array.isArray(v.topd)) d.topd = [0, 1, 2].map(i => !!v.topd[i]);
+    if (isObj(v.fx)) { const fx = Object.fromEntries(Object.entries(v.fx).filter(([k, x]) => k !== '__proto__' && isObj(x) && (x.skip === true || isHM(x.t))).map(([k, x]) => [k.slice(0, 200), x.skip ? { skip: true } : { t: x.t }])); if (Object.keys(fx).length) d.fx = fx; }
+    out.days[ds] = d;
+  }
+  for (const [id, t] of Object.entries(j.tasks)) if (ok(id) && isObj(t) && tx(t.title).trim()) {
+    const date = isDay(t.date) ? t.date : null;
+    out.tasks[id] = { title: tx(t.title), date, time: isHM(t.time) ? t.time : '', end: isHM(t.end) ? t.end : '', endDate: date && isDay(t.endDate) && t.endDate >= date ? t.endDate : '', area: ar(t.area), dl: !!t.dl, done: !!t.done };
+  }
+  for (const [id, g] of Object.entries(j.goals)) if (ok(id) && isObj(g) && tx(g.title).trim() && /^\d{4}-(0[1-9]|1[0-2])$/.test(g.month)) out.goals[id] = { title: tx(g.title), month: g.month, area: ar(g.area), done: !!g.done };
+  return out;
+}
+function bkRead(text, name) {
+  let j; try { j = JSON.parse(text); } catch (e) { throw new Error('Questo file non è un backup dell’agenda.'); }
+  const B = bkClean(j), miss = [], diff = [];
+  for (const id in B.days) {
+    const a = S.days[id], b = B.days[id], m = a && { ...a, ...b, h: { ...a.h, ...b.h }, ...(a.fx || b.fx ? { fx: { ...(a.fx || {}), ...(b.fx || {}) } } : {}) };
+    if (!a) miss.push([id, b, 'days']); else if (dayDiffers(a, m)) diff.push([id, m, 'days']);
+  }
+  for (const c of ['tasks', 'goals']) for (const id in B[c]) { const a = S[c][id], b = B[c][id]; if (!a) miss.push([id, b, c]); else if (!same(toRow(c, id, a), toRow(c, id, b))) diff.push([id, b, c]); }
+  return { name, when: isDay(String(j.exported).slice(0, 10)) ? String(j.exported).slice(0, 10) : '', n: ['days', 'tasks', 'goals'].map(c => Object.keys(B[c]).length), miss, diff };
+}
+function bkPick() {
+  const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json';
+  f.onchange = async () => {
+    const x = f.files[0]; if (!x) return;
+    try { if (x.size > 2e7) throw new Error('Il file è troppo grande per essere un backup.'); bk = bkRead(await x.text(), x.name); } catch (e) { bk = { err: e.message }; }
+    openSheet({ kind: 'panel', p: 'restore' });
   };
-  await recoverLocal(srv);
-  Object.assign(S, srv);
-  note.textContent = '';
-  cacheSave();
-  render();
+  f.click();
+}
+function bkGo(all) {
+  const l = [...bk.miss, ...(all ? bk.diff : [])]; if (!l.length) return;
+  // I giorni nuovi, annullando, tornano vuoti: una riga di "days" non si cancella mai.
+  lastDel = ['many', l.map(([id, , c]) => [id, S[c][id] || (c === 'days' ? { h: {} } : null), c])];
+  sheet = null; bk = null; putMany(l); flash(l.length === 1 ? 'Recuperato 1 elemento' : `Recuperati ${l.length} elementi`, true, 9000);
+}
+const quante = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+function bkView() {
+  if (!bk || bk.err) return `<p class="empty">${esc(bk?.err || 'Scegli un file di backup.')}</p><div class="row"><button class="primary" data-act="bkpick">Scegli un altro file</button></div>`;
+  const d = bk.when && parse(bk.when), m = bk.miss.length, c = bk.diff.length;
+  return `<p class="sub">Backup${d ? ` del ${d.getDate()} ${MM[d.getMonth()]} ${d.getFullYear()}` : ''}: ${quante(bk.n[0], 'giorno', 'giorni')}, ${quante(bk.n[1], 'attività', 'attività')}, ${quante(bk.n[2], 'obiettivo', 'obiettivi')}.</p>
+    ${m || c ? `<section class="card"><h2>${m ? quante(m, 'elemento manca', 'elementi mancano') + ' nell’agenda' : 'Non manca niente'}</h2><p class="hint">${m ? 'Tra questi può esserci anche ciò che hai eliminato apposta.' : 'Tutto ciò che è nel backup è già nell’agenda.'}</p>${m ? `<div class="row"><button class="primary" data-act="bkgo">Recupera ciò che manca</button></div>` : ''}</section>
+    ${c ? `<section class="card"><h2>${quante(c, 'elemento è diverso', 'elementi sono diversi')}</h2><p class="hint">Li hai cambiati dopo il backup. Puoi riportarli a com’erano.</p><div class="row"><button class="ghost" data-act="bkgo" data-v="tutto">${m ? 'Recupera e riporta indietro' : 'Riporta a com’erano'}</button></div></section>` : ''}<p class="hint">Quello che hai aggiunto dopo resta.</p>` : '<p class="empty">È tutto uguale: non c’è niente da recuperare.</p>'}`;
 }
 
 // ---------- Promemoria (notifiche push) ----------
@@ -1545,6 +1696,7 @@ function panelBody(p) {
     return ['Impegni fissi', `<ul class="ag">${fixedSummary().map(([n, w, t]) => `<li><span class="tm" style="white-space:normal;font-size:13px">${esc(w)}</span><span class="dot"></span><span class="tt">${esc(n)}${t ? `<small class="why">${esc(t)}</small>` : ''}</span><span></span></li>`).join('')}</ul>
       <p class="hint">Si cambiano in config.js. Per saltarne o spostarne uno solo un giorno usa ⋯ nell'agenda di quel giorno.</p>`];
   }
+  if (p === 'restore') return ['Ripristina backup', bkView()];
   if (p === 'fintel') return ['Finanze sul telefono', finTelView()];
   if (p === 'finup') return ['Carica estratti', finUpView()];
   if (p === 'menu') {
@@ -1553,7 +1705,7 @@ function panelBody(p) {
     const tema = `<section class="card"><h2>Tema</h2><div class="tseg" role="group" aria-label="Tema">${THEMES.map(([k, l]) =>
       `<button data-act="theme" data-v="${k}" aria-pressed="${th === k}">${l}</button>`).join('')}</div>
       </section>`;
-    return ['Impostazioni', `${tema}${pr}${isDesk() && PN.open && fin.name ? `<section class="card"><h2>Finanze</h2><p class="sub">File collegato: ${esc(fin.name)}. I movimenti restano solo su questo computer.</p><div class="row"><button class="ghost" data-act="finpick">Cambia file</button><button class="ghost" data-act="finforget">Scollega</button></div></section>` : ''}<div class="foot"><button class="ghost" data-act="export">Scarica backup</button><button class="ghost" data-act="logout">Esci</button></div><p class="hint center">Versione ${VERSION}</p>`];
+    return ['Impostazioni', `${tema}${pr}${isDesk() && PN.open && fin.name ? `<section class="card"><h2>Finanze</h2><p class="sub">File collegato: ${esc(fin.name)}. I movimenti restano solo su questo computer.</p><div class="row"><button class="ghost" data-act="finpick">Cambia file</button><button class="ghost" data-act="finforget">Scollega</button></div></section>` : ''}<div class="foot"><button class="ghost" data-act="export">Scarica backup</button><button class="ghost" data-act="bkpick">Ripristina backup</button><button class="ghost" data-act="logout">Esci</button></div>${qLen() ? `<p class="hint">${quante(qLen(), 'modifica in attesa', 'modifiche in attesa')} di essere salvate online: tieni l’app aperta quando hai rete.</p>` : ''}<p class="hint center">Versione ${VERSION}</p>`];
   }
   return ['', ''];
 }
@@ -2012,7 +2164,13 @@ app.addEventListener('click', async e => {
   else if (a === 'mo') goMonth(+b.dataset.v);
   else if (a === 'sel') { selDay = b.dataset.d; render(true); }
   else if (a === 'swap') { signup = !signup; render(true); }
-  else if (a === 'logout') { await finLogout(); await sb.auth.signOut(); user = null; for (const k of ['days', 'tasks', 'goals']) S[k] = {}; try { localStorage.removeItem(CACHE); } catch (x) {} render(true); }
+  else if (a === 'bkpick') bkPick();
+  else if (a === 'bkgo' && bk) bkGo(b.dataset.v === 'tutto');
+  else if (a === 'logout') {
+    if (qLen()) await flush();
+    if (qLen() && !(Date.now() - (flush.warn || 0) < 8000)) { flush.warn = Date.now(); flash(`${quante(qLen(), 'modifica non è ancora online', 'modifiche non sono ancora online')}: tocca di nuovo Esci per perderle`, false, 7000); return; }
+    for (const k of Object.keys(Q)) { delete Q[k]; qSave(k); }
+    await finLogout(); await sb.auth.signOut(); user = null; for (const k of ['days', 'tasks', 'goals']) S[k] = {}; try { localStorage.removeItem(CACHE); } catch (x) {} render(true); }
   else if (a === 'export') {
     const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), ...S }, null, 2)], { type: 'application/json' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'agenda-backup-' + iso(new Date()) + '.json'; link.click();
@@ -2216,7 +2374,7 @@ app.addEventListener('submit', async e => {
     const r = signup ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
     if (r.error) { err.textContent = r.error.message; return; }
     if (!r.data.session) { err.textContent = 'Account creato: conferma dal link nell’email, poi accedi.'; signup = false; return; }
-    user = r.data.session.user; render(true); loadAll(); pushInit(); return;
+    user = r.data.session.user; qLoad(); render(true); sync(); pushInit(); return;
   }
   if (f.dataset.form === 'finpw') return finSetPw(String(fd.get('pw')), String(fd.get('pw2')));
   if (f.dataset.form === 'finopenpw') return finPwEnter(String(fd.get('pw')));
@@ -2286,7 +2444,10 @@ window.addEventListener('hashchange', () => {   // cambiare livello chiude il pa
   if (quietHash) { quietHash = false; lightLevel(); return; }   // la striscia è già al posto giusto
   sheet = null; render(true);
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && user) loadAll(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+window.addEventListener('online', sync);
+// Sul computer la finestra resta aperta a lungo: ogni 2 minuti si vede ciò che è cambiato dal telefono.
+setInterval(() => { if (!document.hidden && !sheet && isDesk()) sync(); }, 120000);
 
 // ---------- Avvio ----------
 (async () => {
@@ -2295,7 +2456,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && us
   sb = window.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey);
   const { data } = await sb.auth.getSession();
   user = data.session?.user || null;
-  if (user) { cacheLoad(); render(true); loadAll(); pushInit(); } else render(true);
-  sb.auth.onAuthStateChange((_ev, session) => { const u = session?.user || null; if (!!u !== !!user) { user = u; render(true); if (u) { loadAll(); pushInit(); } } });
+  if (user) { cacheLoad(); qLoad(); render(true); sync(); pushInit(); } else render(true);
+  sb.auth.onAuthStateChange((_ev, session) => { const u = session?.user || null; if (!!u !== !!user) { user = u; if (u) qLoad(); render(true); if (u) { sync(); pushInit(); } } });
 })();
 }
