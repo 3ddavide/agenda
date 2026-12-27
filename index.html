@@ -489,6 +489,12 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 .tl{display:flex;align-items:center;gap:8px;flex:1 1 140px;color:var(--mut);white-space:nowrap}
 .cb{display:flex;align-items:center;gap:10px;margin:6px 0 12px;color:var(--mut)}
 .cb input{width:20px;min-height:20px;accent-color:var(--solid)}
+/* "Si ripete": pulsante che apre le opzioni; acceso = solo contorno d'oro */
+.ript{display:flex;align-items:center;justify-content:center;gap:9px;min-height:46px;margin:4px 0 12px;border:1px solid var(--line);border-radius:14px;background:var(--glass-hi);font-weight:600;cursor:pointer}.ript svg{width:19px;height:19px}
+.ript input,.ripd input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}.ript:has(:checked){color:var(--num);border-color:var(--ring);box-shadow:inset 0 0 0 .5px var(--ring)}.ript:has(:focus-visible),.ripd label:has(:focus-visible) span{outline:2px solid var(--solid);outline-offset:2px}
+.rip{display:none;margin:-4px 0 12px}form:has([name=rip]:checked) .rip{display:block}
+.ripd{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:8px 0}.ripd[hidden]{display:none}.ripd label{position:relative;cursor:pointer}.ripd span{display:grid;place-items:center;height:44px;border-radius:14px;border:1px solid var(--line);background:var(--glass-hi);color:var(--mut);font-weight:600}
+.ripd :checked+span{color:var(--num);border-color:var(--ring);box-shadow:inset 0 0 0 .5px var(--ring)}.ripo{margin:8px 0 0;font-size:13.5px;color:var(--mut)}.ripo b{color:var(--num)}.ripx{display:grid;gap:10px}.ripx .sub{margin:0}
 .primary{background:var(--solid);color:var(--onsolid);border:0;border-radius:14px;padding:0 20px;min-height:44px;font-weight:700;cursor:pointer}
 .ghost{background:var(--glass-hi);border:1px solid var(--line);border-radius:14px;padding:0 16px;min-height:44px;color:var(--ink);font-weight:600;cursor:pointer}
 .foot{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px}
@@ -575,8 +581,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-26.5"></script>
+<script src="config.js?v=2026-12-27.1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-26.5"></script>
+<script src="app.js?v=2026-12-27.1"></script>
 </body>
 </html>

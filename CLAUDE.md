@@ -153,6 +153,11 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   orario e sempre `done = true`, così non occupano tempo, non vanno "in sospeso" e la Edge Function li ignora.
   Non sono "fatti": l'app non li barra. Nel calendario cerchietto vuoto (`.mk.rm`), nelle agende stella in cima.
   Trasformare un'attività in reminder (o viceversa) crea una riga con id nuovo e cancella la vecchia.
+- **Impegni che si ripetono** ("Si ripete" in Aggiungi attività: `repBox`, `ripFill`, `ripDates`): nessuna colonna in più, ogni volta è una riga
+  di `tasks` con id `rip-<serie>-<AAAAMMGG>` (reminder: `rem-rip-…`), al massimo `RIP_MAX` = 100 per serie, salvate insieme (`putMany`).
+  Modifica: "solo questa volta" o "questa e le successive"; × apre la scelta (`sheet.kind = 'rip'`). In sospeso (`lateTasks`, copiata in `index.ts`)
+  conta solo l'ultima volta mancata di ogni serie. La scrittura veloce capisce "ogni lunedì e giovedì", "ogni 2 settimane", "fino al 30 giugno".
+  `loadAll` legge a pagine (`readAll`) perché Supabase dà al massimo 1000 righe per volta.
 - `goals`: obiettivi del mese con `month` ("AAAA-MM").
 - `fin_summary` (chiave `user_id`, `migrazione_finanze.sql`): riassunto cifrato delle finanze (`data`, `iv`, `salt`, `iter`), illeggibile senza password.
 - `push_subs` (chiave `endpoint`): iscrizioni alle notifiche push del telefono

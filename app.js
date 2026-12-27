@@ -33,7 +33,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-26.5';
+const VERSION = '2026-12-27.1';
 const chain = {};
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
@@ -61,6 +61,17 @@ function put(col, id, val, quiet) {
   cacheSave();
   const k = col + '/' + id;
   chain[k] = (chain[k] || Promise.resolve()).then(() => write(col, id, val)).catch(e => { console.error(e); flash('Non salvato: controlla la connessione'); });
+}
+// Più attività in una volta sola (impegni che si ripetono): list = [[id, valore o null per eliminare]].
+function putMany(list) {
+  for (const [id, v] of list) if (v === null) delete S.tasks[id]; else S.tasks[id] = v;
+  render(true); cacheSave();
+  const up = list.filter(x => x[1] !== null).map(([id, v]) => toRow('tasks', id, v)), del = list.filter(x => x[1] === null).map(x => x[0]);
+  const p = Promise.all(list.map(([id]) => chain['tasks/' + id])).then(async () => {
+    if (up.length) { const r = await sb.from('tasks').upsert(up, { onConflict: 'id' }); if (r.error) throw r.error; }
+    for (let i = 0; i < del.length; i += 50) { const r = await sb.from('tasks').delete().in('id', del.slice(i, i + 50)); if (r.error) throw r.error; }
+  }).catch(e => { console.error(e); flash('Non salvato: controlla la connessione'); });
+  for (const [id] of list) chain['tasks/' + id] = p;
 }
 function setDay(ds, patch, quiet) { put('days', ds, { ...(S.days[ds] || {}), ...patch }, quiet); }
 
@@ -102,8 +113,18 @@ async function recoverLocal(srv) {
     if (n) flash('Dati di questo dispositivo salvati online');
   } catch (e) { console.error(e); flash('Recupero non riuscito: riprova più tardi'); }
 }
+// Supabase dà al massimo 1000 righe alla volta: si legge a pagine, altrimenti con molti impegni ne mancherebbero.
+async function readAll(col) {
+  const data = [];
+  for (;;) {
+    const r = await sb.from(col).select('*').order(KEY[col]).range(data.length, data.length + 999);
+    if (r.error) return r;
+    data.push(...r.data);
+    if (r.data.length < 1000) return { data, error: null };
+  }
+}
 async function loadAll() {
-  const res = await Promise.all(['days', 'tasks', 'goals'].map(c => sb.from(c).select('*').limit(5000)));
+  const res = await Promise.all(['days', 'tasks', 'goals'].map(readAll));
   const bad = res.find(r => r.error);
   if (bad) { note.textContent = 'Non riesco a leggere i dati (' + bad.error.message + ').'; return; }
   const [d, t, g] = res.map(r => r.data);
@@ -238,6 +259,27 @@ const lastDay = t => (!t.dl && t.endDate && t.endDate > t.date) ? t.endDate : t.
 // mai "in sospeso". Si riconosce dall'id "rem-…" ed è salvato con done = true: così anche la notifica
 // serale, che conta le attività non fatte, lo ignora. Nessuna colonna in più nel database.
 const isRem = id => id.startsWith('rem-');
+// Impegni che si ripetono: ogni volta è una riga di tasks, con id "rip-<serie>-<AAAAMMGG>" (reminder: "rem-rip-…").
+const RIP_MAX = 100, RIP_U = { g: ['giorno', 'giorni'], s: ['settimana', 'settimane'], m: ['mese', 'mesi'], a: ['anno', 'anni'] };
+const serieOf = id => (id.match(/^(?:rem-)?(rip-[a-z0-9]+)-\d{8}$/) || [])[1] || '';
+const serie = id => { const g = serieOf(id); return g ? Object.entries(S.tasks).filter(([k, t]) => t.date && serieOf(k) === g).sort((a, b) => a[1].date.localeCompare(b[1].date)) : []; };
+// Date da start a end, ogni n unità; per le settimane days = giorni scelti (0 = domenica). I mesi corti usano l'ultimo giorno.
+function ripDates(start, end, n, u, days) {
+  const s = parse(start), out = [], add = d => { const x = iso(d); if (x >= start && x <= end) out.push(x); return x <= end; };
+  for (let i = 0; out.length <= RIP_MAX && i < 4000; i += n) {
+    if (u === 's') { const m = addD(monday(s), i * 7); if (iso(m) > end) break; for (let j = 0; j < 7; j++) { const d = addD(m, j); if ((days.length ? days : [s.getDay()]).includes(d.getDay())) add(d); } }
+    else if (u === 'g') { if (!add(addD(s, i))) break; }
+    else { const k = u === 'm' ? i : i * 12, last = new Date(s.getFullYear(), s.getMonth() + k + 1, 0).getDate(); if (!add(new Date(s.getFullYear(), s.getMonth() + k, Math.min(s.getDate(), last)))) break; }
+  }
+  return out;
+}
+const ripText = (n, u) => n === 1 ? 'ogni ' + RIP_U[u][0] : `ogni ${n} ${RIP_U[u][1]}`;
+// Attività arretrate. Di un impegno che si ripete conta solo l'ultima volta mancata, così non si accumulano.
+function lateTasks(today) {
+  const l = Object.entries(S.tasks).filter(([, t]) => t.date && lastDay(t) < today && !t.done), last = {};
+  for (const [id, t] of Object.entries(S.tasks)) { const g = serieOf(id); if (g && t.date && lastDay(t) < today && !(last[g] > t.date)) last[g] = t.date; }
+  return l.filter(([id, t]) => !serieOf(id) || t.date === last[serieOf(id)]);
+}
 const onDay = (t, ds) => !!t.date && t.date <= ds && ds <= lastDay(t);
 const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 function tasksOn(ds) {
@@ -417,6 +459,17 @@ function parseQuick(text, now = new Date()) {
     return null;
   };
   const hm = (h, m, part) => { h = +h; m = +(m || 0); if (h > 24 || m > 59) return null; if (h === 24) h = 0; else if (h < 12 && /\b(stasera|questa sera)\b/.test(low)) h += 12; else if (h < 12 && (part ? /sera|pomeriggio/.test(part) : h > 0 && h < 7)) h += 12; return h * 60 + m; };
+  // Ripetizione: "ogni lunedì e giovedì", "ogni 2 settimane", "tutti i giorni"… e "fino al 30 giugno", "fino a giugno"
+  const WL = `(?:${WD.join('|')})`;
+  take(new RegExp(`\\b(?:ogni|tutti i|tutte le) (${WL}(?:(?:, ?| e )${WL})*)\\b`), m => {
+    const days = m[1].split(/, ?| e /).map(x => WD.indexOf(x)); let d = today; while (!days.includes(d.getDay())) d = addD(d, 1);
+    r.rep = { n: 1, u: 's', days }; r.date = iso(d);
+  }) || take(/\b(?:ogni|tutti i|tutte le|tutti gli) (?:(\d{1,2}|due|tre|quattro) )?(giorn[oi]|settiman[ae]|mes[ei]|ann[oi])\b/, m => {
+    const n = { due: 2, tre: 3, quattro: 4 }[m[1]] || +(m[1] || 1); if (n < 1 || n > 30) return false;
+    r.rep = { n, u: m[2][0] };
+  });
+  if (r.rep) take(new RegExp(`\\bfino al(?:l')? ?(\\d{1,2}) (${MON})(?: (20\\d{2}))?\\b`), m => { const d = mk(+m[1], MM.indexOf(m[2]), m[3] && +m[3]); if (!d) return false; r.until = iso(d); })
+    || take(new RegExp(`\\bfino a(?:d)? (${MON})\\b`), m => { const d = mk(1, (MM.indexOf(m[1]) + 1) % 12); r.until = iso(addD(d, -1)); });
   // Periodo: "dal 3 al 5 gennaio"
   take(new RegExp(`\\bdal(?:l')? ?(\\d{1,2})(?: (${MON}))? al(?:l')? ?(\\d{1,2})(?: (${MON}))?\\b`), m => {
     const m2 = m[4] ? MM.indexOf(m[4]) : null, m1 = m[2] ? MM.indexOf(m[2]) : m2;
@@ -448,7 +501,7 @@ function parseQuick(text, now = new Date()) {
     || take(/\b(?:il giorno|il|l') ?(\d{1,2})\b/, m => { const d = mk(+m[1], null); if (!d) return false; r.date = iso(d); });
   if (/\bcompleanno\b/.test(low)) r.rem = true;
   if (/\b(scadenza|consegna|consegnare|esame)\b/.test(low) && !r.endDate) r.dl = true;
-  if (!r.date && !r.time && !r.rem) return null;
+  if (!r.date && !r.time && !r.rem && !r.rep) return null;
   r.area = (QAREA.find(([, re]) => re.test(low)) || ['pers'])[0];
   const title = [...src].map((c, i) => rest[i] === '\u0001' ? '\u0001' : c).join('').replace(/\u0001+/g, ' ').replace(/\s+/g, ' ').replace(/(?:^|\s)(?:alle|il|di|per)\s*$/i, '').replace(/^[\s,;-]+|[\s,;-]+$/g, '');
   r.title = title ? cap(title) : cap(src.trim());
@@ -459,10 +512,11 @@ function quickFill(f) {
   const r = parseQuick(f.title.value), out = f.querySelector('.qk');
   const set = (n, v) => { const el = f.elements[n]; if (el && !el.dataset.man) { if (el.type === 'checkbox') el.checked = !!v; else el.value = v; } };
   set('date', r?.date || f.elements.date.defaultValue); set('time', r?.time || f.elements.time.defaultValue); set('end', r?.end || ''); set('enddate', r?.endDate || '');
+  set('rip', r?.rep); set('ripn', r?.rep?.n || 1); set('ripu', r?.rep?.u || 's'); f.ripq = r?.rep?.days || null; f.ripFine = r?.until || '';
   set('rem', r?.rem); set('dl', r?.dl); set('area', r?.area || 'uni');
   if (!r) { out.innerHTML = '<span>Prova: “dentista martedì alle 16”</span>'; return; }
   const v = n => f.elements[n].value, d = v('date') ? parse(v('date')) : null, e = v('enddate') ? parse(v('enddate')) : null, rem = f.elements.rem.checked;
-  const bits = [d && (e ? `dal ${d.getDate()} ${MM[d.getMonth()]} al ${e.getDate()} ${MM[e.getMonth()]}` : longDate(d)), !rem && v('time') && (v('end') ? `${v('time')}–${v('end')}` : 'alle ' + v('time')), rem ? 'reminder' : AREE[v('area')], !rem && f.elements.dl.checked && 'scadenza'].filter(Boolean);
+  const bits = [d && (e ? `dal ${d.getDate()} ${MM[d.getMonth()]} al ${e.getDate()} ${MM[e.getMonth()]}` : longDate(d)), !rem && v('time') && (v('end') ? `${v('time')}–${v('end')}` : 'alle ' + v('time')), rem ? 'reminder' : AREE[v('area')], !rem && f.elements.dl.checked && 'scadenza', f.elements.rip.checked && +f.elements.ripn.value > 0 && (f.ripq?.length && !f.dataset.wman && f.elements.ripu.value === 's' && f.elements.ripn.value === '1' ? 'ogni ' + f.ripq.map(g => GG[g].toLowerCase()).join(' e ') : ripText(+f.elements.ripn.value, f.elements.ripu.value))].filter(Boolean);
   out.innerHTML = `<b>${esc(r.title)}</b>${bits.map(b => `<i>${esc(b)}</i>`).join('')}`;
 }
 
@@ -486,6 +540,29 @@ function agenda(d) {
 const areaOpts = sel => Object.entries(AREE).map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${v}</option>`).join('');
 // Con "reminder" spuntato i campi che non servono (.norem) si nascondono da soli (vedi index.html).
 const remBox = on => `<label class="cb"><input type="checkbox" name="rem"${on ? ' checked' : ''}> È un reminder (es. compleanno): non occupa la giornata</label>`;
+// "Si ripete": ogni quanto, in quali giorni (solo per le settimane) e fino a quando. Lo completa ripFill.
+const repBox = () => `<label class="ript"><input type="checkbox" name="rip">${svg('repeat')}<span>Si ripete</span></label>
+  <div class="rip"><div class="row"><label class="tl">Ogni<input type="number" name="ripn" min="1" max="30" value="1" inputmode="numeric" aria-label="Ogni quanti"></label><select name="ripu" aria-label="Giorni, settimane, mesi o anni">${Object.entries(RIP_U).map(([k, [a]]) => `<option value="${k}"${k === 's' ? ' selected' : ''}>${a}</option>`).join('')}</select></div>
+  <div class="ripd" role="group" aria-label="Giorni della settimana">${[1, 2, 3, 4, 5, 6, 0].map(g => `<label><input type="checkbox" name="ripd" value="${g}" aria-label="${GG[g]}"><span>${GG[g][0]}</span></label>`).join('')}</div>
+  <div class="row"><label class="tl">Ripeti fino al<input type="date" name="ripe" aria-label="Ripeti fino al"></label></div>
+  <p class="ripo" aria-live="polite"></p></div>`;
+function ripGet(f) {
+  const v = n => f.elements[n].value, date = v('date') || iso(new Date()), n = Math.round(+v('ripn')), u = v('ripu'), end = v('ripe');
+  const days = [...f.querySelectorAll('[name=ripd]:checked')].map(x => +x.value);
+  return { date, n, u, end, list: n >= 1 && n <= 30 && end >= date ? ripDates(date, end, n, u, days) : [] };
+}
+const ripErr = r => !(r.n >= 1 && r.n <= 30) ? 'Scrivi un numero da 1 a 30' : !r.end ? 'Scegli fino a quando si ripete' : r.end < r.date ? '“Ripeti fino al” deve venire dopo il primo giorno' : r.list.length > RIP_MAX ? `Sono più di ${RIP_MAX} volte: scegli una data più vicina` : !r.list.length ? 'In questo periodo non cade nessun giorno scelto' : '';
+function ripFill(f) {
+  const E = f.elements, on = E.rip.checked, d = parse(E.date.value || iso(new Date())), u = E.ripu.value;
+  if (!f.dataset.wman) for (const x of f.querySelectorAll('[name=ripd]')) x.checked = (f.ripq || [d.getDay()]).includes(+x.value);
+  // Durata proposta: un mese per i giorni, tre per le settimane, un anno per i mesi, cinque per gli anni.
+  if (!E.ripe.dataset.man) E.ripe.value = f.ripFine || iso(new Date(d.getFullYear(), d.getMonth() + { g: 1, s: 3, m: 12, a: 60 }[u], d.getDate()));
+  f.querySelector('.ripd').hidden = u !== 's';
+  for (const o of E.ripu.options) o.textContent = RIP_U[o.value][+E.ripn.value === 1 ? 0 : 1];
+  const r = ripGet(f), err = ripErr(r), n = r.list.length, dm = s => `${GS[parse(s).getDay()].toLowerCase()} ${parse(s).getDate()} ${MM[parse(s).getMonth()].slice(0, 3)}${s.slice(0, 4) !== r.date.slice(0, 4) ? ' ' + s.slice(0, 4) : ''}`;
+  f.querySelector('.ripo').innerHTML = err ? esc(err) + '.' : n === 1 ? `<b>1 volta</b>, ${dm(r.list[0])}` : `<b>${n} volte</b>, da ${dm(r.list[0])} a ${dm(r.list[n - 1])}`;
+  f.querySelector('button.primary').textContent = on && !err && n > 1 ? `Aggiungi ${n} volte` : 'Aggiungi';
+}
 function addForm(ds, tm = '') {
   return `<form class="card" data-form="task"><h2>Aggiungi attività</h2>
   <input name="title" placeholder="Scrivi: dentista martedì alle 16" required autocomplete="off" aria-label="Attività (puoi scrivere anche giorno e ora)">
@@ -496,6 +573,7 @@ function addForm(ds, tm = '') {
   <div class="row norem"><label class="tl">Dalle<input type="time" name="time" value="${tm}" aria-label="Ora di inizio (facoltativa)"></label><label class="tl">alle<input type="time" name="end" aria-label="Ora di fine (facoltativa)"></label></div>
   <label class="cb norem"><input type="checkbox" name="allday"> Tutto il giorno</label>
   <label class="cb norem"><input type="checkbox" name="dl"> È una scadenza (esame, consegna)</label>
+  ${repBox()}
   <button class="primary">Aggiungi</button></form>`;
 }
 
@@ -1161,7 +1239,7 @@ function viewGiorno() {
     <button class="cbx${topd[i] ? ' on' : ''}" data-act="topd" data-i="${i}" aria-pressed="${!!topd[i]}" aria-label="Fatta: ${esc(top[i])}"></button><span class="x">${esc(top[i])}</span></li>`).join('')}</ul>`
     : '<p class="small mutd" style="margin:0">Scrivi le 3 cose più importanti di oggi.</p>';
   // In sospeso (piccolo): prime 2 attività arretrate.
-  const late = Object.entries(S.tasks).filter(([, t]) => t.date && lastDay(t) < ds && !t.done).sort((a, b) => lastDay(b[1]).localeCompare(lastDay(a[1])));
+  const late = lateTasks(ds).sort((a, b) => lastDay(b[1]).localeCompare(lastDay(a[1])));
   const so = late.length ? `<ul class="sl">${late.slice(0, 2).map(([, t]) => `<li><b>${esc(t.title)}</b><small>${since(lastDay(t), ds)}</small></li>`).join('')}</ul>`
     : '<p class="small mutd" style="margin:0">Niente in sospeso.</p>';
   // Acqua (piccolo): bicchiere che si riempie, + e − direttamente dal widget.
@@ -1382,7 +1460,7 @@ function panelBody(p) {
   if (p === 'someday') return ['Prima o poi', somedayCard().replace(/<h2>Prima o poi<\/h2>/, '')];
   if (p === 'review') {
     const days = weekDays(), tr = trainingsOf(days), st = habitStats(days), pct = pctOf(days);
-    const late = Object.values(S.tasks).filter(t => t.date && lastDay(t) < iso(new Date()) && !t.done).length;
+    const late = lateTasks(iso(new Date())).length;
     const sd = Object.values(S.tasks).filter(t => !t.date && !t.done).length;
     const done = reviewDone();
     const items = [
@@ -1443,7 +1521,7 @@ function tomorrowCard(t) {
 }
 // Attività di giorni passati non completate.
 function lateCard(today) {
-  const late = Object.entries(S.tasks).filter(([, t]) => t.date && lastDay(t) < today && !t.done).sort((a, b) => lastDay(a[1]).localeCompare(lastDay(b[1])));
+  const late = lateTasks(today).sort((a, b) => lastDay(a[1]).localeCompare(lastDay(b[1])));
   if (!late.length) return '';
   return `<section class="card"><h2>In sospeso</h2><ul class="ag">${late.map(([id, t]) => { const d = parse(lastDay(t)); return `<li>
     <span class="tm">${d.getDate()} ${MM[d.getMonth()].slice(0, 3)}</span><span class="dot ${esc(t.area || 'pers')}"></span>
@@ -1715,7 +1793,8 @@ function sheetView() {
   if (sheet.kind === 'task') {
     const t = S.tasks[sheet.id]; if (!t) { sheet = null; return ''; }
     label = 'Modifica attività';
-    body = sheetHead('list', 'Modifica attività', !t.date ? 'Prima o poi' : lastDay(t) !== t.date ? `Dal ${parse(t.date).getDate()} ${MM[parse(t.date).getMonth()].slice(0, 3)} al ${parse(lastDay(t)).getDate()} ${MM[parse(lastDay(t)).getMonth()].slice(0, 3)}` : longDate(parse(t.date))) + `<form data-form="edit" data-id="${sheet.id}">
+    const sr = serie(sheet.id), si = sr.findIndex(x => x[0] === sheet.id), nx = sr.length - si;
+    body = sheetHead('list', 'Modifica attività', !t.date ? 'Prima o poi' : lastDay(t) !== t.date ? `Dal ${parse(t.date).getDate()} ${MM[parse(t.date).getMonth()].slice(0, 3)} al ${parse(lastDay(t)).getDate()} ${MM[parse(lastDay(t)).getMonth()].slice(0, 3)}` : longDate(parse(t.date)) + (sr.length > 1 && si >= 0 ? ` · si ripete, ${si + 1} di ${sr.length}` : '')) + `<form data-form="edit" data-id="${sheet.id}">
     <input name="title" value="${esc(t.title)}" required aria-label="Attività">
     <div class="row"><input type="date" name="date" value="${esc(t.date || '')}" aria-label="Giorno (vuoto = Prima o poi)"><select class="norem" name="area" aria-label="Area">${areaOpts(t.area || 'pers')}</select></div>
     ${remBox(isRem(sheet.id))}
@@ -1723,7 +1802,14 @@ function sheetView() {
     <div class="row norem"><label class="tl">Dalle<input type="time" name="time" value="${esc(t.time || '')}" aria-label="Ora di inizio"></label><label class="tl">alle<input type="time" name="end" value="${esc(t.end || '')}" aria-label="Ora di fine"></label></div>
     <label class="cb norem"><input type="checkbox" name="dl"${t.dl ? ' checked' : ''}> È una scadenza (esame, consegna)</label>
     <p class="hint norem">Più giorni: “Fino al” è l'ultimo giorno; “Dalle” vale per il primo, “alle” per l'ultimo. Senza data l'attività va in “Prima o poi”.</p>
-    <div class="row end"><button type="button" class="ghost" data-act="close">Annulla</button><button class="primary">Salva</button></div></form>`;
+    ${si >= 0 && nx > 1 ? `<div class="row"><label class="tl">Cambia<select name="scope" aria-label="A quali ripetizioni applicare la modifica"><option value="una">solo questa volta</option><option value="poi">questa e le successive (${nx})</option></select></label></div>` : ''}
+    <div class="row end">${sr.length > 1 && si >= 0 ? `<button type="button" class="ghost" data-act="del" data-id="${sheet.id}">Elimina…</button>` : ''}<button type="button" class="ghost" data-act="close">Annulla</button><button class="primary">Salva</button></div></form>`;
+  }
+  if (sheet.kind === 'rip') {   // eliminare un impegno che si ripete
+    const t = S.tasks[sheet.id], sr = serie(sheet.id), si = sr.findIndex(x => x[0] === sheet.id); if (!t || si < 0) { sheet = null; return ''; }
+    const nx = sr.length - si, bt = (v, x) => `<button class="ghost" data-act="ripdel" data-id="${sheet.id}" data-v="${v}">${x}</button>`;
+    label = 'Elimina impegno che si ripete';
+    body = sheetHead('repeat', t.title, `${longDate(parse(t.date))} · ${si + 1} di ${sr.length}`) + `<div class="ripx"><p class="sub">Cosa vuoi eliminare?</p>${bt('una', 'Solo questa volta')}${nx > 1 && si ? bt('poi', `Questa e le successive (${nx})`) : ''}${bt('tutte', `Tutte, anche quelle passate (${sr.length})`)}<button class="primary" data-act="close">Non eliminare</button></div>`;
   }
   if (sheet.kind === 'fx') {
     const d = parse(sheet.ds), x = fixed(d).find(f => f.k === sheet.k); if (!x) { sheet = null; return ''; }
@@ -1857,6 +1943,11 @@ app.addEventListener('click', async e => {
   else if (a === 'mo0') { monthOff = 0; render(true); }
   else if (a === 'topd') { const ds = iso(new Date()), td = [...(S.days[ds]?.topd || [false, false, false])]; td[+b.dataset.i] = !td[+b.dataset.i]; setDay(ds, { topd: td }); }
   else if (a === 'done' && S.tasks[id]) put('tasks', id, { ...S.tasks[id], done: !S.tasks[id].done });
+  else if (a === 'del' && S.tasks[id] && S.tasks[id].date && serie(id).length > 1) openSheet({ kind: 'rip', id });
+  else if (a === 'ripdel' && S.tasks[id]) {
+    const l = serie(id), i = l.findIndex(x => x[0] === id), k = b.dataset.v === 'tutte' ? l : b.dataset.v === 'poi' ? l.slice(i) : [l[i]];
+    lastDel = ['many', k]; sheet = null; putMany(k.map(x => [x[0], null])); flash(k.length === 1 ? 'Eliminata solo questa volta' : `Eliminate ${k.length} ripetizioni`, true);
+  }
   else if (a === 'del' && S.tasks[id]) { lastDel = ['tasks', id, S.tasks[id]]; put('tasks', id, null); flash('Attività eliminata', true); }
   else if (a === 'edit' && S.tasks[id]) openSheet({ kind: 'task', id });
   else if (a === 'close') { if (b.classList.contains('ov') && e.target !== b) return; closeSheet(); }
@@ -1885,7 +1976,8 @@ app.addEventListener('click', async e => {
 app.addEventListener('input', e => {
   const f = e.target.form; if (!f || f.dataset.form !== 'task') return;
   if (e.target.name !== 'title') e.target.dataset.man = '1';   // campo cambiato a mano: la scrittura veloce non lo tocca più
-  quickFill(f);
+  if (e.target.name === 'ripd') f.dataset.wman = '1';
+  quickFill(f); ripFill(f);
 });
 app.addEventListener('change', e => {
   const t = e.target; if (t.dataset.act !== 'top') return;
@@ -2085,12 +2177,35 @@ app.addEventListener('submit', async e => {
   if (f.dataset.form === 'fxtime') { const t = String(fd.get('t') || ''); if (t) { setFx(f.dataset.d, f.dataset.k, { t }); flash('Orario cambiato solo per questo giorno'); } return; }
   const raw = String(fd.get('title') || '').trim(), title = (f.dataset.form === 'task' && parseQuick(raw)?.title) || raw; if (!title) return;
   if (f.dataset.form === 'task' || f.dataset.form === 'edit' || f.dataset.form === 'someday') {
+    // Si ripete: una riga per ogni volta, tutte con lo stesso codice di serie.
+    const ripAdd = v => {
+      const r = ripGet(f), err = ripErr(r); if (err) { flash(err); return; }
+      const g = 'rip-' + uid(), rem = !!fd.get('rem'), len = v.endDate ? daysBetween(v.date, v.endDate) : 0;
+      const l = r.list.map(ds => [`${rem ? 'rem-' : ''}${g}-${ds.replace(/-/g, '')}`, { ...v, date: ds, endDate: len ? iso(addD(parse(ds), len)) : '' }]);
+      sheet = null; lastDel = ['many', l.map(x => [x[0], null])]; putMany(l); f.reset();
+      flash(l.length === 1 ? 'Aggiunto' : `Aggiunto ${l.length} volte`, true);
+    };
+    // Modifica di "questa e le successive": stesso spostamento in giorni per tutte, le spunte restano.
+    const ripEdit = v => {
+      const id = f.dataset.id, t = S.tasks[id], l = serie(id), i = l.findIndex(x => x[0] === id), rem = !!fd.get('rem'), out = [];
+      const sh = daysBetween(t.date, v.date), len = v.endDate ? daysBetween(v.date, v.endDate) : 0;
+      for (const [k, x] of l.slice(i)) {
+        const date = iso(addD(parse(x.date), sh)), nk = (rem ? 'rem-' : '') + k.replace(/^rem-/, '');
+        out.push([nk, { ...v, date, endDate: len ? iso(addD(parse(date), len)) : '', done: rem ? true : isRem(k) ? false : !!x.done }]);
+        if (nk !== k) out.push([k, null]);
+      }
+      sheet = null; putMany(out); flash(`Salvato per ${l.length - i} volte`);
+    };
+    const poi = f.dataset.form === 'edit' && fd.get('scope') === 'poi' && fd.get('date') && S.tasks[f.dataset.id];
     if (fd.get('rem')) {   // reminder: solo titolo e giorno
       const date = String(fd.get('date') || ''), old = f.dataset.form === 'edit' ? f.dataset.id : null;
       if (!date) { flash('Scegli il giorno del reminder'); return; }
       if (old && !S.tasks[old]) return;
+      const rv = { title, date, time: '', end: '', endDate: '', area: 'pers', dl: false, done: true };
+      if (poi) return ripEdit(rv);
+      if (fd.get('rip')) return ripAdd(rv);
       sheet = null;
-      put('tasks', old && isRem(old) ? old : 'rem-' + uid(), { title, date, time: '', end: '', endDate: '', area: 'pers', dl: false, done: true });
+      put('tasks', old && isRem(old) ? old : 'rem-' + uid(), rv);
       if (old && !isRem(old)) put('tasks', old, null);   // un'attività diventata reminder cambia id
       flash(old ? 'Salvato' : 'Reminder aggiunto'); return;
     }
@@ -2106,11 +2221,13 @@ app.addEventListener('submit', async e => {
     const v = { title, time, end, endDate, area: fd.get('area') || 'pers', dl: !!fd.get('dl') };
     if (f.dataset.form === 'edit') {
       const id = f.dataset.id; if (!S.tasks[id]) return;
+      if (poi) return ripEdit({ ...v, date });
       sheet = null;
       if (isRem(id)) { put('tasks', uid(), { ...v, date, done: false }); put('tasks', id, null); }   // da reminder ad attività normale
       else put('tasks', id, { ...S.tasks[id], ...v, date });
       flash('Salvato'); return;
     }
+    if (fd.get('rip')) return ripAdd({ ...v, date, done: false });
     if (f.dataset.form === 'task') sheet = null;   // "Aggiungi" dal pulsante +: chiude il pannello
     put('tasks', uid(), { ...v, date, done: false });
   }
@@ -2118,7 +2235,7 @@ app.addEventListener('submit', async e => {
   f.reset();   // i pannelli con il modulo restano aperti: si svuota il campo
   flash('Aggiunto');
 });
-tundo.addEventListener('click', () => { if (lastDel) { put(lastDel[0], lastDel[1], lastDel[2]); lastDel = null; toast.classList.remove('show'); } });
+tundo.addEventListener('click', () => { if (lastDel) { if (lastDel[0] === 'many') putMany(lastDel[1]); else put(lastDel[0], lastDel[1], lastDel[2]); lastDel = null; toast.classList.remove('show'); } });
 window.addEventListener('hashchange', () => {   // cambiare livello chiude il pannello
   if (quietHash) { quietHash = false; lightLevel(); return; }   // la striscia è già al posto giusto
   sheet = null; render(true);
