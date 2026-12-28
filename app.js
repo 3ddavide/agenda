@@ -32,7 +32,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-27.7';
+const VERSION = '2026-12-28.1';
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
 function cacheSave() { try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) {} }
@@ -2335,7 +2335,7 @@ app.addEventListener('click', async e => {
     if (qLen()) await flush();
     if (qLen() && !(Date.now() - (flush.warn || 0) < 8000)) { flush.warn = Date.now(); flash(`${quante(qLen(), 'modifica non è ancora online', 'modifiche non sono ancora online')}: tocca di nuovo Esci per perderle`, false, 7000); return; }
     for (const k of Object.keys(Q)) { delete Q[k]; qSave(k); }
-    await finLogout(); await sb.auth.signOut(); user = null; rev++; for (const k of ['days', 'tasks', 'goals', 'settings']) S[k] = {}; try { localStorage.removeItem(CACHE); } catch (x) {} render(true); }
+    await finLogout(); await sb.auth.signOut(); try { localStorage.removeItem(authKey()); } catch (x) {} user = null; rev++; for (const k of ['days', 'tasks', 'goals', 'settings']) S[k] = {}; try { localStorage.removeItem(CACHE); } catch (x) {} render(true); }
   else if (a === 'export') {
     const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), ...S }, null, 2)], { type: 'application/json' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'agenda-backup-' + iso(new Date()) + '.json'; link.click();
@@ -2697,13 +2697,20 @@ setInterval(() => {
 setInterval(() => { if (!document.hidden && !sheet && isDesk()) sync(); }, 120000);
 
 // ---------- Avvio ----------
+// Accesso ricordato dalla libreria di Supabase: resta valido anche quando senza rete non si può rinnovare (scade ogni ora).
+// Solo un vero "uscito" (SIGNED_OUT) riporta alla schermata di accesso.
+const authKey = () => `sb-${new URL(C.supabaseUrl).hostname.split('.')[0]}-auth-token`;
+function savedUser() { try { const s = JSON.parse(localStorage.getItem(authKey())); return s?.refresh_token && s.user?.id ? s.user : null; } catch (e) { return null; } }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});   // copia per aprirsi senza internet (sw.js)
 (async () => {
   const ready = C.supabaseUrl && !C.supabaseUrl.startsWith('INCOLLA') && window.supabase;
   if (!ready) { render(true); return; }
-  sb = window.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey);
-  const { data } = await sb.auth.getSession();
-  user = data.session?.user || null;
+  // Se l'accesso non è ancora rinnovato la libreria userebbe la chiave pubblica: risposte vuote scambiate per dati. Meglio "senza rete".
+  sb = window.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, { global: { fetch: (u, o) => String(u?.url || u).includes('/rest/v1/') && new Headers(o?.headers).get('Authorization') === 'Bearer ' + C.supabaseAnonKey ? Promise.reject(new TypeError('Accesso non ancora rinnovato')) : fetch(u, o) } });
+  user = savedUser();   // si entra subito con l'accesso ricordato, anche senza rete
+  if (!user) { const { data } = await sb.auth.getSession(); user = data.session?.user || null; }
   if (user) { cacheLoad(); qLoad(); render(true); sync(); pushInit(); } else render(true);
-  sb.auth.onAuthStateChange((_ev, session) => { const u = session?.user || null; if (!!u !== !!user) { user = u; if (u) qLoad(); render(true); if (u) { sync(); pushInit(); } } });
+  if (user && navigator.onLine === false) flash('Senza internet: vedi l’ultima copia salvata qui', false, 3000);
+  sb.auth.onAuthStateChange((ev, session) => { const u = session?.user || (ev === 'SIGNED_OUT' ? null : savedUser()); if (ev === 'TOKEN_REFRESHED' && user) sync(); if (!!u !== !!user) { user = u; if (u) qLoad(); render(true); if (u) { sync(); pushInit(); } } });
 })();
 }

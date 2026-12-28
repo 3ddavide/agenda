@@ -16,8 +16,7 @@ non dare per scontato che conosca la programmazione e spiega cosa stai per fare 
 - `icon.png` (180 px, schermata Home dell'iPhone), `icon-192.png` e `icon-512.png` (installazione come app
   sul computer con Edge o Chrome, anche "maskable"): stesso disegno, blu `#2347D6` con spunta bianca.
 - `manifest.webmanifest` (display standalone, percorsi relativi `./`) e `sw.js` (service worker:
-  mostra le notifiche push e apre l'app al tocco; volutamente SENZA cache, così ogni push su
-  GitHub arriva subito).
+  notifiche push e copia del sito per aprirsi senza internet, vedi "Senza internet").
 - `supabase/functions/promemoria/index.ts`: Edge Function che invia le notifiche
   (cifratura Web Push RFC 8291 e firma VAPID scritte a mano con WebCrypto, nessuna libreria).
   Si incolla dal sito di Supabase (Edge Functions → editor) con **Verify JWT disattivato**:
@@ -131,6 +130,16 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - **Impostazioni (⋯):** tema Blu / Rosso / Bianco (`THEMES`; localStorage `agenda-tema` = `dark` / `red` / `light`, imposta
   `data-theme` su `<html>`), promemoria (attiva / notifica di prova), backup, esci, versione.
 
+## Senza internet (tappa 6, 28/12/2026)
+
+- `sw.js` tiene una copia dei soli file del sito (`agenda-copia-1`: pagina, `config.js`, `app.js`, libreria Supabase, caratteri, icone), mai dei dati. La pagina arriva sempre
+  dalla rete; la copia si usa se la rete manca, dà errore o supera 3 secondi. La copia si rifà a ogni apertura e solo se `config.js`, `app.js` e `VERSION` hanno la
+  **stessa versione**: per questo i tre punti vanno sempre aumentati insieme, altrimenti la copia non si aggiorna più.
+- Accesso (`savedUser`, `authKey`): senza rete il permesso scade dopo un'ora e la libreria risponde "nessun utente"; si resta dentro con l'accesso ricordato, solo `SIGNED_OUT`
+  riporta al login. Le richieste ai dati con la sola chiave pubblica sono bloccate in `createClient` (un elenco vuoto cancellerebbe la copia locale).
+- Prove: `python _prova/rete-avvia.py` (circa un minuto: sito vero, vera libreria, finto Supabase, Edge nascosto con profilo temporaneo). Il browser interno di Claude non
+  permette i service worker. Non eseguirle insieme a `tutte.html`: le prove dei gesti dipendono dai tempi.
+
 ## Notifiche push
 
 - **Solo queste quattro** (scelta dell'utente), testi in `index.ts` (`msgSera`, `msgAcqua`, `msgScadenze`, `msgImpegni`):
@@ -235,6 +244,24 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   schermata a 390 × 844 e 375 × 812, in chiaro e in scuro (anteprima in `_prova/`), **anche
   simulando i margini dell'iPhone** (padding di `.shell` + 47/34 px e + 50/34 px): nel browser sono zero.
   Per il computer controlla anche 1920 × 1000, 1440 × 860, 1280 × 760 e 1366 × 650 (scorre, niente tagli).
+
+## Stato del progetto (28/12/2026)
+
+Il piano "salto di qualità" ha 6 tappe: 1 dati al sicuro, 2 movimenti su iPhone, 3 pulizia ed estratti Excel, 4 orari e vacanze, 5 In arrivo, Settimane in arrivo e
+grafici col dito, 6 apertura senza internet.
+
+Da verificare solo dall'utente: un vero estratto Excel della banca (se viene rifiutato guardarne solo la struttura), Face ID e movimenti sull'iPhone,
+nuove registrazioni chiuse su Supabase (Authentication → Sign In / Providers).
+
+## Preferenze e decisioni dell'utente
+
+- Usa telefono e computer più o meno allo stesso modo: di giorno scrive impegni, la sera segna le abitudini. Usa poco le priorità.
+- Non vuole cose inutili: togliere ciò che non si usa, niente funzioni aggiunte "per riempire". Umore e puntualità scartati; Prima o poi e Review tolti.
+- Grafici interattivi sì, ma leggibili e in una sola visuale. Per le novità grafiche vuole prima un'anteprima.
+- Vuole cambiare da solo ciò che cambia spesso (orari, vacanze), senza chiedere a Claude.
+- Una tappa alla volta: anteprima locale, prove vere, spiegazione semplice di cosa è cambiato e cosa controllare, dire cosa non è stato verificato, pubblicare solo dopo il suo ok.
+- Non togliere funzioni e non cambiare il formato dei dati senza dirglielo; i dati già inseriti devono restare. Backup prima dei lavori grandi (cartella `agenda-copie` accanto ad `agenda`).
+- Finanze: niente collegamento diretto ai conti, importi mai nelle altre schermate.
 
 ## Idee per il futuro (agenti)
 
