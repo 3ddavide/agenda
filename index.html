@@ -39,6 +39,14 @@
   --solid:#e0555b;--onsolid:#1c0304;--empty:#997270;--water:#f6cdc8;--cell:#2b1517;
   --scrim:rgba(8,1,2,.72);--sheet:#0f0506;
 }
+:root[data-theme=black]{
+  --bg:#000000;--bg2:#000000;--blob1:transparent;--blob2:transparent;--l1:255 255 255;--l2:200 200 205;--k:.3;
+  --glass:linear-gradient(#0c0c0d,#0c0c0d);--glass-hi:rgba(255,255,255,.12);--chip:rgba(255,255,255,.11);
+  --stroke:rgba(255,255,255,.15);--gloss:rgba(255,255,255,.05);
+  --mut:#b9b9bd;--faint:#939398;--line:rgba(255,255,255,.12);
+  --solid:#d9d9de;--onsolid:#0c0c0d;--empty:#77777c;--cell:#1b1b1d;
+  --scrim:rgba(0,0,0,.76);--sheet:#0a0a0b;
+}
 :root[data-theme=light]{
   color-scheme:light;
   --bg:#dfe4f3;--bg2:#eef1fa;--blob1:rgba(120,138,220,.26);--blob2:rgba(255,255,255,.8);
@@ -166,7 +174,7 @@ svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .tank{position:relative;width:124px;height:186px;border:2.5px solid var(--empty);border-top-color:transparent;border-radius:10px 10px 34px 34px;overflow:hidden}
 .tank i{position:absolute;inset:0;background:linear-gradient(180deg,var(--water),var(--solid));transition:transform .8s cubic-bezier(.3,1.25,.5,1)}
 /* Nel tema rosso l'acqua resta azzurra */
-:root[data-theme=red] :is(.gls,.tank,.drops){--water:#cfdcfa;--solid:#a3b2f0}
+:root:is([data-theme=red],[data-theme=black]) :is(.gls,.tank,.drops){--water:#cfdcfa;--solid:#a3b2f0}
 .tank svg{position:absolute;left:0;bottom:calc(100% - 1px);width:200%;height:9px;fill:var(--water);animation:wave 3.6s linear infinite}@keyframes wave{to{transform:translateX(-50%)}}
 .wtx p{margin:0}.wtx .num{font-size:76px}.wtx .wl{margin-top:4px;font-weight:600}.wtx .wm{margin-top:2px;font-size:13.5px;color:var(--mut)}.wtx .wtr{margin-top:16px;gap:12px}.wtx .wbt{width:54px;height:54px}.wtx .wbt svg{width:23px;height:23px}
 .drops{grid-column:1/-1;display:flex;flex-wrap:wrap;margin:0 -6px -4px}.drops button{flex:1 1 34px;max-width:64px;height:44px;border:0;padding:0;background:none;display:grid;place-items:center;color:var(--empty);cursor:pointer;touch-action:manipulation}
@@ -403,6 +411,7 @@ form:has([name=rem]:checked) .norem{display:none}
 
 /* Impostazioni: scelta del tema */
 .tseg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:16px;background:var(--line)}
+.tseg.temi{grid-template-columns:repeat(4,1fr)}
 .tseg button{min-height:44px;border:0;border-radius:12px;background:none;font-weight:600;color:var(--mut);cursor:pointer}
 .tseg button[aria-pressed=true]{background:var(--glass-hi);color:var(--ink);box-shadow:0 2px 8px -3px rgba(0,0,0,.3)}
 
@@ -597,8 +606,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--glass
 <p id="note"></p>
 <main id="app"></main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo" hidden>Annulla</button></div>
-<script src="config.js?v=2026-12-30.1"></script>
+<script src="config.js?v=2026-12-30.2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=2026-12-30.1"></script>
+<script src="app.js?v=2026-12-30.2"></script>
 </body>
 </html>

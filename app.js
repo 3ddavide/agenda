@@ -31,7 +31,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-30.1';
+const VERSION = '2026-12-30.2';
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
 function cacheSave() { try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) {} }
@@ -875,8 +875,10 @@ let popKey = '';   // abitudine appena spuntata (per la piccola animazione)
 
 // Tema: automatico (segue l'iPhone), chiaro o scuro. Ricordato solo su questo telefono.
 const THEME_KEY = 'agenda-tema';
-// Blu ('dark'), Rosso ('red'), Bianco ('light'). Chi aveva "Automatico" o non ha mai scelto vede il Blu.
-const THEMES = [['dark', 'Blu', '#010208'], ['red', 'Rosso', '#080102'], ['light', 'Bianco', '#eef1fa']];
+// Chi aveva "Automatico" o non ha mai scelto vede il Blu.
+const THEMES = [['dark', 'Blu', '#010208'], ['red', 'Rosso', '#080102'], ['black', 'Nero', '#000000'], ['light', 'Bianco', '#eef1fa']];
+// Da che intensità il numero in una casella del calendario passa al colore che si legge sopra il pieno.
+const HI_DA = { dark: .55, red: .8, black: .45, light: .75 };
 let themeMem = 'dark';
 function getTheme() { let t = themeMem; try { t = localStorage.getItem(THEME_KEY) || t; } catch (e) {} return THEMES.some(x => x[0] === t) ? t : 'dark'; }
 function applyTheme(t) {
@@ -973,7 +975,7 @@ function finBuild() {
   const t = getTheme();
   const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">`;
   const html = fin.text.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/i, '').replace(/<head>/i, () => '<head>' + csp)
-    .replace(/<\/head>/i, () => `<style>${fin.font}${t === 'light' ? FIN_LIGHT : FIN_DARK + (t === 'red' ? FIN_RED : '')}${FIN_CSS}</style></head>`)
+    .replace(/<\/head>/i, () => `<style>${fin.font}${(t === 'light' ? FIN_LIGHT : FIN_DARK) + (FIN_TEMI[t] || '')}${FIN_CSS}</style></head>`)
     .replace(/<\/body>/i, () => `<script>${FIN_JS}<\/script></body>`);
   if (fin.url) URL.revokeObjectURL(fin.url);
   fin.url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
@@ -1366,7 +1368,9 @@ function finView() {
 // Colori dell'agenda per la dashboard. Pervinca = dati, oro = numeri, titoli e ciò che è scelto.
 const FIN_DARK = `:root:root{color-scheme:dark;--k:.62;--l1:100 124 240;--l2:84 100 205;--bg2:#0a0d1a;--glass:rgba(165,180,255,.03);--glass-hi:rgba(168,184,255,.11);--chip:rgba(168,184,255,.12);--stroke:rgba(180,194,255,.15);--gloss:rgba(200,212,255,.05);--shadow:0 14px 30px -18px rgba(0,0,0,.9);
 --ink:#f5f2ea;--mut:#b4b8cc;--line:rgba(190,204,255,.12);--solid:#a3b2f0;--onsolid:#0b0e20;--empty:#717899;--scrim:rgba(1,2,8,.72);--sheet:#05070f;--mid:#6473bd;--low:#363f6e;--edge:rgba(230,200,120,.42);--ring:#e6c878;--num:#f0d794;--tit:#e3d196}`;
-const FIN_RED = `:root:root{--l1:226 58 70;--l2:190 44 62;--bg2:#180809;--glass:rgba(255,175,170,.03);--glass-hi:rgba(255,178,172,.11);--chip:rgba(255,178,172,.12);--stroke:rgba(255,188,182,.15);--gloss:rgba(255,208,202,.05);--mut:#ccb6b4;--line:rgba(255,198,192,.12);--solid:#e0555b;--onsolid:#1c0304;--empty:#997270;--scrim:rgba(8,1,2,.72);--sheet:#0f0506;--mid:#8f353d;--low:#5e282d}`;
+const FIN_TEMI = {
+red: `:root:root{--l1:226 58 70;--l2:190 44 62;--bg2:#180809;--glass:rgba(255,175,170,.03);--glass-hi:rgba(255,178,172,.11);--chip:rgba(255,178,172,.12);--stroke:rgba(255,188,182,.15);--gloss:rgba(255,208,202,.05);--mut:#ccb6b4;--line:rgba(255,198,192,.12);--solid:#e0555b;--onsolid:#1c0304;--empty:#997270;--scrim:rgba(8,1,2,.72);--sheet:#0f0506;--mid:#8f353d;--low:#5e282d}`,
+black: `:root:root{--k:.3;--l1:255 255 255;--l2:200 200 205;--bg2:#0a0a0b;--glass:#0c0c0d;--glass-hi:rgba(255,255,255,.12);--chip:rgba(255,255,255,.11);--stroke:rgba(255,255,255,.15);--gloss:rgba(255,255,255,.05);--mut:#b9b9bd;--line:rgba(255,255,255,.12);--solid:#d9d9de;--onsolid:#0c0c0d;--empty:#77777c;--scrim:rgba(0,0,0,.76);--sheet:#0a0a0b;--mid:#8a8a90;--low:#48484c}` };
 const FIN_LIGHT = `:root:root{color-scheme:light;--k:0;--l1:100 124 240;--l2:84 100 205;--bg2:#fffdf8;--glass:#fffefb;--glass-hi:#ffffff;--chip:#f2ecde;--stroke:#e2d9c4;--gloss:rgba(255,255,255,.5);--shadow:0 12px 28px -18px rgba(50,56,110,.42);
 --ink:#1c1a16;--mut:#665f50;--line:rgba(110,84,28,.15);--solid:#4356ad;--onsolid:#fff;--empty:#a3987f;--scrim:rgba(110,116,150,.38);--sheet:#fffdf8;--mid:#8494d6;--low:#c9d1f0;--edge:rgba(168,126,36,.5);--ring:#a87e24;--num:#73540f;--tit:#6a4f14}`;
 const FIN_CSS = `html,body{background:transparent!important}.glass,.ov,.sheet{backdrop-filter:none!important}
@@ -1549,7 +1553,7 @@ function habitsPage() {
   const said = ds => k ? (S.days[ds]?.h?.[k] ? 'fatto' : 'non fatto') : `${countDay(ds)} di ${habs(ds).length}`;
   const cal = `<div class="hcal">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span aria-hidden="true">${x}</span>`).join('')}${cd.map(d => {
     const ds = iso(d), f = ds > today || (!!k && !habOn(ds, k)), v = f ? 0 : dayVal(ds, k);
-    return `<button data-act="habday" data-k="${ds}" class="${v > .7 ? 'hi' : ''}${ds === today ? ' td' : ''}" style="--p:${v.toFixed(2)}" aria-pressed="${ds === sel}" aria-label="${longDate(d)}: ${ds > today ? 'non ancora' : f ? 'non attiva' : said(ds)}"${f ? ' disabled' : ''}>${d.getDate()}</button>`;
+    return `<button data-act="habday" data-k="${ds}" class="${v > HI_DA[getTheme()] ? 'hi' : ''}${ds === today ? ' td' : ''}" style="--p:${v.toFixed(2)}" aria-pressed="${ds === sel}" aria-label="${longDate(d)}: ${ds > today ? 'non ancora' : f ? 'non attiva' : said(ds)}"${f ? ' disabled' : ''}>${d.getDate()}</button>`;
   }).join('')}</div>`;
   // 12 settimane
   const dm = d => `${d.getDate()}/${d.getMonth() + 1}`;
@@ -1787,7 +1791,7 @@ function panelBody(p) {
   if (p === 'menu') {
     const pr = pushState === 'on' ? `<section class="card"><h2>Notifiche</h2><p class="sub">Attive:</p>${pushList}<div class="row"><button class="ghost" data-act="pushtest">Invia notifica di prova</button></div></section>` : pushCard();
     const th = getTheme();
-    const tema = `<section class="card"><h2>Tema</h2><div class="tseg" role="group" aria-label="Tema">${THEMES.map(([k, l]) =>
+    const tema = `<section class="card"><h2>Tema</h2><div class="tseg temi" role="group" aria-label="Tema">${THEMES.map(([k, l]) =>
       `<button data-act="theme" data-v="${k}" aria-pressed="${th === k}">${l}</button>`).join('')}</div>
       </section>`;
     return ['Impostazioni', `${tema}${pr}${isDesk() && PN.open && fin.name ? `<section class="card"><h2>Finanze</h2><p class="sub">File collegato: ${esc(fin.name)}. I movimenti restano solo su questo computer.</p><div class="row"><button class="ghost" data-act="finpick">Cambia file</button><button class="ghost" data-act="finforget">Scollega</button></div></section>` : ''}<div class="foot"><button class="ghost" data-act="export">Scarica backup</button><button class="ghost" data-act="bkpick">Ripristina backup</button><button class="ghost" data-act="logout">Esci</button></div>${qLen() ? `<p class="hint">${quante(qLen(), 'modifica in attesa', 'modifiche in attesa')} di essere salvate online: tieni l’app aperta quando hai rete.</p>` : ''}<p class="hint center">Versione ${VERSION}</p>`];
@@ -2131,7 +2135,7 @@ function calGrid(off, hidden) {
 function viewMese() {
   const today = iso(new Date()), { mk, days } = monthInfo(), pct = pctOf(days);
   const cal = `<div class="calpager"><div class="trk" style="transform:translateX(-100%)">${[-1, 0, 1].map(o => calGrid(monthOff + o, o !== 0)).join('')}</div></div>
-    <p class="cleg small faint"><span>${getTheme() === 'red' ? 'Più rosso' : 'Più blu'} = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk rm"></i>reminder</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
+    <p class="cleg small faint"><span>${{ red: 'Più rosso', black: 'Più chiaro' }[getTheme()] || 'Più blu'} = più abitudini</span><span><i class="mk"></i>impegno</span><span><i class="mk dd"></i>scadenza</span><span><i class="mk rm"></i>reminder</span><span><i class="mk sp-leg"></i>più giorni</span></p>`;
   // Scadenze.
   // Nel mese corrente anche le prossime scadenze in arrivo (es. all'inizio del mese dopo).
   const open = attive().filter(([, t]) => t.dl && t.date && !t.done && (t.date.slice(0, 7) === mk || (monthOff === 0 && t.date >= today))).sort((a, b) => a[1].date.localeCompare(b[1].date));

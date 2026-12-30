@@ -131,7 +131,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   clic dell'utente su `finanza/collega-agenda.bat` (dal terminale di Claude il registro resta nell'area privata dell'app).
   Prove: `_prova/build-finanze.py` → `finanze.html` (`?auto=1` = scelta file simulata), `_prova/estratti-finti.py` e `_prova/finanza-prova/`
   con soli dati inventati. Mai stampare o pubblicare dati veri delle finanze.
-- **Impostazioni (⋯):** tema Blu / Rosso / Bianco (`THEMES`; localStorage `agenda-tema` = `dark` / `red` / `light`, imposta
+- **Impostazioni (⋯):** tema Blu / Rosso / Nero / Bianco (`THEMES`; localStorage `agenda-tema` = `dark` / `red` / `black` / `light`, imposta
   `data-theme` su `<html>`), promemoria (attiva / notifica di prova), backup, esci, versione.
 
 ## Senza internet (tappa 6, 28/12/2026)
@@ -243,7 +243,8 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   Barre dei grafici **tutte pervinca** (anche sotto l'obiettivo), tranne quella scelta o di oggi che è **oro pieno** (`--ring`): il solo bordo lì si vedeva poco. `--water` = acqua.
   Titoli e numeri in Barlow Condensed (`--cond`), testo in Inter. Tema blu predefinito finché l'utente non sceglie; il bianco usa
   la stessa famiglia di colori. Il **rosso** (26/12/2026) è il blu con la sola luce, le spunte e le barre rosse: oro uguale, acqua sempre azzurra.
-  Il blu è in `:root`, gli altri in `[data-theme=red]` e `[data-theme=light]`; `--l1`/`--l2` = luce dei riquadri. Per le Finanze: `FIN_RED` in `app.js`.
+  **Nero** (30/12/2026): nero puro, riquadri grigio scurissimo, spunte e barre argento, oro uguale, acqua azzurra. Verde (`#133b16`) e oro brillante provati e scartati dall'utente.
+  Il blu è in `:root`, gli altri in `[data-theme=…]`; `HI_DA` = soglia dei numeri nel calendario Abitudini; `--l1`/`--l2` = luce dei riquadri. Per le Finanze: `FIN_TEMI` in `app.js`.
   Niente `backdrop-filter`: sull'iPhone rendeva i movimenti pesanti. Bersagli tattili ≥ 44px; margini con `env(safe-area-inset-*)`.
 - Prima di pubblicare un cambio d'interfaccia, verifica che i tre livelli stiano in una
   schermata a 390 × 844 e 375 × 812, in chiaro e in scuro (anteprima in `_prova/`), **anche
