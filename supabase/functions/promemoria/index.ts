@@ -128,6 +128,15 @@ function makePlan(C, S) {
   // "v-…" = vacanza. "r-<serie>" = impegno che si ripete ma salta feste e vacanze.
   const BASE = { uni: Object.fromEntries(UNI.days.map(w => [w, [UNI.start, UNI.end]])), train: Object.fromEntries(Object.entries(TRAIN).filter(([, p]) => p.t)), rec: REC.map(r => ({ id: r.name, off: r.area === 'uni', ...r })) };
   const setOf = pre => Object.entries(S.settings || {}).filter(([k, v]) => k.startsWith(pre) && v);
+  // ---------- Abitudini ----------
+  // "a-<chiave>" = abitudine aggiunta o cambiata nell'agenda; le altre valgono come in config.js. `on` = periodi [dal, al] in cui è attiva
+  // (null = da sempre / ancora adesso): eliminarla chiude il periodo, così i giorni e le statistiche di prima non cambiano.
+  const attivaIl = (h, ds) => h.on.some(([a, b]) => (!a || a <= ds) && (!b || ds <= b));
+  function abitudini() {
+    const m = new Map((C.habits || []).map((h, i) => [h.k, { k: h.k, name: h.label, short: '', ord: i, on: [[null, null]] }]));
+    for (const [id, v] of setOf('a-')) if (Array.isArray(v.on)) m.set(id.slice(2), { k: id.slice(2), ...v });
+    return [...m.values()].sort((a, b) => a.ord - b.ord || (a.k < b.k ? -1 : 1));
+  }
   function orari(ds) { let b = null; for (const [, v] of setOf('o-')) if (v.dal <= ds && (!b || v.dal > b.dal)) b = v; return b || BASE; }
   function pasqua(y) {   // calcolo gregoriano
     const a = y % 19, b = Math.floor(y / 100), c = y % 100, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
@@ -293,7 +302,7 @@ function makePlan(C, S) {
     if (arrivo && rientro) fitReturn(rientro, arrivo, fx, busy);
     return [...fx.filter(x => !x.gone), ...tasks].sort((a, b) => (b.rem || 0) - (a.rem || 0) || (a.t || '99').localeCompare(b.t || '99'));
   }
-  return { dayPlan, iso, parse, addD, monday, isRem, libero, attive };
+  return { abitudini, attivaIl, dayPlan, iso, parse, addD, monday, isRem, libero, attive };
 }
 
 const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -314,8 +323,8 @@ function msgSera(C, S, today) {
   righe.push(cose.length ? elenco(cose.map(nome), 5) : 'Nessun impegno: giornata libera');
   if (scad.length) righe.push('Scade: ' + elenco(scad.map(x => x.n + (x.t ? ' alle ' + x.t : '')), 3));
   if (rem.length) righe.push('Da ricordare: ' + elenco(rem.map(x => x.n), 3));
-  const h = S.days[today]?.h || {}, HAB = C.habits || [];
-  const manca = HAB.filter(x => !h[x.k]).length;
+  const h = S.days[today]?.h || {}, attive = ds => P.abitudini().filter(x => P.attivaIl(x, ds));   // quelle attive in quel giorno
+  const manca = attive(today).filter(x => !h[x.k]).length;
   // Come lateTasks in app.js: di un impegno che si ripete conta solo l'ultima volta mancata.
   const serie = (id: string) => (id.match(/^(?:rem-)?(rip-[a-z0-9]+)-\d{8}$/) || [])[1] || '', ult: Record<string, string> = {};
   const passate = Object.entries(S.tasks).filter(([, t]) => t.date && (t.endDate || t.date) < today);
@@ -323,12 +332,13 @@ function msgSera(C, S, today) {
   const sospese = passate.filter(([id, t]) => !t.done && (!serie(id) || t.date === ult[serie(id)])).length;
   const stasera = [...(manca ? [quanti(manca, 'abitudine non segnata', 'abitudini non segnate')] : []), ...(sospese ? [`${sospese} in sospeso`] : [])];
   if (stasera.length) righe.push('Stasera: ' + stasera.join(', '));
-  if (oggi.getDay() === 0 && HAB.length) {
+  if (oggi.getDay() === 0 && attive(today).length) {
     const sett = [...Array(7)].map((_, i) => P.addD(oggi, i - 6));
-    const fatte = sett.reduce((n, d) => n + HAB.filter(x => S.days[P.iso(d)]?.h?.[x.k]).length, 0);
+    // Media dei giorni, come nell'app: un'abitudine nuova o eliminata a metà settimana pesa solo nei giorni in cui c'era.
+    const media = sett.reduce((n, d) => { const ds = P.iso(d), l = attive(ds); return n + (l.length ? l.filter(x => S.days[ds]?.h?.[x.k]).length / l.length : 0); }, 0) / 7;
     const all = sett.filter(d => { const t = P.dayPlan(d).find(x => x.train); return t && !t.skip && !/facoltativ/i.test(t.n); });
     const fatti = all.filter(d => S.days[P.iso(d)]?.h?.allen).length;
-    righe.push(`La tua settimana: abitudini al ${Math.round(fatte / (HAB.length * 7) * 100)}%${all.length ? `, allenamenti ${fatti} su ${all.length}` : ''}`);
+    righe.push(`La tua settimana: abitudini al ${Math.round(media * 100)}%${all.length ? `, allenamenti ${fatti} su ${all.length}` : ''}`);
   }
   return { title: 'Domani, ' + giorno(dom), body: righe.join('\n'), tag: 'prepara-domani', ttl: 6 * 3600 };
 }

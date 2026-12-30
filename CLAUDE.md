@@ -10,7 +10,7 @@ non dare per scontato che conosca la programmazione e spiega cosa stai per fare 
 - `app.js`: tutta la logica (livelli Giorno / Settimana / Mese a widget, pannelli, login, salvataggio).
 - `config.js`: la settimana tipo dell'utente (abitudini, orari università, allenamenti,
   impegni ricorrenti) più URL e chiave anon di Supabase. Gli orari qui sono quelli di partenza: l'utente li cambia
-  dentro l'agenda (tabella `settings`). Le abitudini si cambiano solo in questo file.
+  dentro l'agenda (tabella `settings`). Anche le abitudini qui sono solo quelle di partenza: si cambiano dalla schermata Abitudini → Modifica.
 - `supabase/schema.sql`: tabelle `days`, `tasks`, `goals` con Row Level Security
   (ogni utente vede solo le proprie righe).
 - `icon.png` (180 px, schermata Home dell'iPhone), `icon-192.png` e `icon-512.png` (installazione come app
@@ -63,6 +63,9 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   spunta, `firstDay`, e le medie escludono oggi). **Allenamenti** (`trainPage`, dal livello Settimana):
   settimana da spuntare con salta/sposta, 30 giorni, 12 settimane, giorni e tipi; contano solo i giorni con un allenamento previsto
   (nel giorno di riposo la spunta vuol dire "piano rispettato"), non quelli saltati con ⋯; i facoltativi non rompono il piano.
+  **Modifica abitudini** (`habManView`, `habEdView`, 30/12/2026): aggiungere, rinominare, riordinare, eliminare, riattivare; massimo `HAB_MAX` = 12. `allen` si rinomina ma non si
+  elimina. Ogni abitudine ha i periodi in cui è attiva: conti e grafici guardano solo quei giorni, quindi **usare sempre `habs(giorno)`, `habsIn(giorni)`, `habOn`**, mai `C.habits`.
+  Con più di 5 abitudini la scelta del grafico è un elenco (`habpick`); con più di 6 i cerchi della schermata scorrono. Prove: `_prova/abitudini.js` (`abitudini.html`).
   Un pannello aperto da una schermata ci torna chiudendosi (`sheet.back`, `sheetBack`). Gli altri widget usano ancora i pannelli;
   candidato: Obiettivi.
   **Statistiche** (`statsPage`, dal livello Mese, al posto del vecchio pannello): un mese (`stOff`) confrontato con quello prima, poi Mesi, Anno (un quadratino
@@ -74,6 +77,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - **Grafici da leggere col dito** (`sc`, `scShow`, `scEnd`): scorrendo su `.wc` (o passando il mouse) cambiano solo barra scelta e scritta (`data-t`, `data-s` su ogni barra),
   la pagina si ridisegna al rilascio; in `.yr` (Anno) si legge un giorno. Dentro i grafici il gesto "indietro" non parte. Un grafico nuovo a barre deve avere `data-t`/`data-s`.
 - **Tutte le prove insieme**: `_prova/build-tutte.py` → `tutte.html` (circa un minuto e mezzo, `ESITI`, `FINE`); ogni gruppo su un indirizzo `pN.localhost`, così i dati non si mescolano.
+  Se il pannello del browser è nascosto le animazioni non girano e le prove dei gesti falliscono: usare `python _prova/tutte-avvia.py` (Edge nascosto, anche un solo gruppo).
 - **Scrittura veloce** (`parseQuick`, `quickFill`): in "Aggiungi attività" riconosce giorno, ora, periodo, area, reminder e scadenza.
 - **Settimana a orari** (`hoursView`, solo computer, scelta in `agenda-vista-pc`): attività trascinabili su giorno e ora, impegni fissi
   solo sull'ora (salvati in `fx`), clic su uno spazio vuoto = nuova attività.
@@ -148,7 +152,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   - **9:00** scadenze che cadono tra 3 giorni;
   - **un'ora prima** delle attività con un orario inserite a mano (mai università, laboratorio, allenamenti fissi).
 - La funzione legge gli orari dalla tabella `settings` e, dove manca, da `config.js` pubblicato (come testo, con JSON5: mai eseguito) e contiene una **copia identica**
-  di `dayPlan` e funzioni collegate: se cambiano in `app.js` vanno ricopiate in `index.ts` e la funzione va ripubblicata.
+  di `dayPlan` e funzioni collegate (anche `abitudini` e `attivaIl`): se cambiano in `app.js` vanno ricopiate in `index.ts` e la funzione va ripubblicata.
   Controllo: `_prova/build-notifiche.sh` → `notifiche.html` (`avvia()`, `F.chiama(ora)`) esegue la funzione vera con dati finti.
 - Nell'app: nelle Impostazioni (⋯) "Attiva promemoria" (con un pallino sul ⋯ finché non
   sono attivi) e "Invia notifica di prova". Su iPhone funziona solo aprendo l'agenda
@@ -192,7 +196,8 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - **Backup**: "Ripristina backup" nelle Impostazioni (`bkRead`, `bkView`, `bkGo`): file controllato campo per campo, si recupera ciò che manca o si riporta indietro
   ciò che è diverso; non cancella mai niente. Prove: `_prova/build-dati.py` → `dati-prove.html` (rete che cade, due dispositivi) e `dati-funzioni.html`.
 - `settings` (chiave `user_id` + `id`, `migrazione_orari.sql`): `data` JSON controllato da `setClean`. Id: `o-AAAAMMGG` settimana tipo intera da quel giorno
-  (`uni`, `train`, `rec`), `v-…` vacanza, `r-rip-<serie>` serie che salta feste e vacanze. Se la tabella manca (`setOk` falso) valgono gli orari di `config.js`.
+  (`uni`, `train`, `rec`), `v-…` vacanza, `r-rip-<serie>` serie che salta feste e vacanze,
+  `a-<chiave>` abitudine aggiunta o cambiata (`name`, `short`, `ord`, `on` = periodi [dal, al], null = da sempre / ancora; le nuove hanno chiave `x…`). Se la tabella manca (`setOk` falso) valgono gli orari di `config.js`.
 - `goals`: obiettivi del mese con `month` ("AAAA-MM").
 - `fin_summary` (chiave `user_id`, `migrazione_finanze.sql`): riassunto cifrato delle finanze (`data`, `iv`, `salt`, `iter`), illeggibile senza password.
 - `push_subs` (chiave `endpoint`): iscrizioni alle notifiche push del telefono

@@ -2,7 +2,6 @@
 // Dati: Supabase (tabelle days, tasks, goals). Settimana tipo: config.js.
 {
 const C = window.AGENDA_CONFIG || {};
-const HAB = (C.habits || []).map(h => [h.k, h.label]);
 const AREE = { uni: 'Università', sport: 'Sport', lavoro: 'Lavoro', pers: 'Personale', eventi: 'Eventi' };
 const TRAIN = C.training || {};
 const UNI = C.uni || { days: [], start: '', end: '' };
@@ -32,7 +31,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-28.2';
+const VERSION = '2026-12-30.1';
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
 function cacheSave() { try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) {} }
@@ -106,6 +105,10 @@ function setClean(id, v) {
   if (!isObj(v)) return null;
   if (/^r-rip-[a-z0-9]+$/.test(id)) return { off: true };
   if (/^v-\w+$/.test(id)) return isDay(v.from) && isDay(v.to) && v.from <= v.to ? { name: tx(v.name) || 'Vacanza', from: v.from, to: v.to, allen: !!v.allen } : null;
+  if (/^a-[a-z0-9]\w{0,39}$/i.test(id)) {   // abitudine: nome, nome breve, posto, periodi in cui è attiva
+    const on = (Array.isArray(v.on) ? v.on : []).filter(p => Array.isArray(p) && (p[0] === null || isDay(p[0])) && (p[1] === null || isDay(p[1])) && !(p[0] && p[1] && p[0] > p[1])).slice(-50).map(p => [p[0], p[1]]);
+    return tx(v.name, 40) && on.length ? { name: tx(v.name, 40), short: tx(v.short, SHORT_MAX), ord: num(v.ord, 0, 999) ? v.ord : 99, on } : null;
+  }
   if (!/^o-\d{8}$/.test(id) || !isDay(v.dal)) return null;
   const uni = {}, train = {}, U = isObj(v.uni) ? v.uni : {}, T = isObj(v.train) ? v.train : {};
   for (const i of w) {
@@ -392,6 +395,15 @@ function pushCard() {
 // "v-…" = vacanza. "r-<serie>" = impegno che si ripete ma salta feste e vacanze.
 const BASE = { uni: Object.fromEntries(UNI.days.map(w => [w, [UNI.start, UNI.end]])), train: Object.fromEntries(Object.entries(TRAIN).filter(([, p]) => p.t)), rec: REC.map(r => ({ id: r.name, off: r.area === 'uni', ...r })) };
 const setOf = pre => Object.entries(S.settings || {}).filter(([k, v]) => k.startsWith(pre) && v);
+// ---------- Abitudini ----------
+// "a-<chiave>" = abitudine aggiunta o cambiata nell'agenda; le altre valgono come in config.js. `on` = periodi [dal, al] in cui è attiva
+// (null = da sempre / ancora adesso): eliminarla chiude il periodo, così i giorni e le statistiche di prima non cambiano.
+const attivaIl = (h, ds) => h.on.some(([a, b]) => (!a || a <= ds) && (!b || ds <= b));
+function abitudini() {
+  const m = new Map((C.habits || []).map((h, i) => [h.k, { k: h.k, name: h.label, short: '', ord: i, on: [[null, null]] }]));
+  for (const [id, v] of setOf('a-')) if (Array.isArray(v.on)) m.set(id.slice(2), { k: id.slice(2), ...v });
+  return [...m.values()].sort((a, b) => a.ord - b.ord || (a.k < b.k ? -1 : 1));
+}
 function orari(ds) { let b = null; for (const [, v] of setOf('o-')) if (v.dal <= ds && (!b || v.dal > b.dal)) b = v; return b || BASE; }
 function pasqua(y) {   // calcolo gregoriano
   const a = y % 19, b = Math.floor(y / 100), c = y % 100, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
@@ -583,8 +595,23 @@ function dayPlan(d) {
   return [...fx.filter(x => !x.gone), ...tasks].sort((a, b) => (b.rem || 0) - (a.rem || 0) || (a.t || '99').localeCompare(b.t || '99'));
 }
 const trainOf = d => dayPlan(d).find(x => x.train) || null;
-function countDay(ds) { const h = S.days[ds]?.h || {}; return HAB.filter(([k]) => h[k]).length; }
-function pctDay(ds) { return HAB.length ? countDay(ds) / HAB.length : 0; }
+// Abitudini attive in un giorno: [chiave, nome]. Si chiede per centinaia di giorni, quindi si ricorda finché non cambia `rev`.
+let habMemo = { rev: -1 };
+function habAll() { if (habMemo.rev !== rev) { const all = abitudini(); habMemo = { rev, all, by: new Map(all.map(h => [h.k, h])), day: new Map() }; } return habMemo.all; }
+const habOf = k => { habAll(); return habMemo.by.get(k); };
+function habs(ds = iso(new Date())) {
+  const all = habAll(); let l = habMemo.day.get(ds);
+  if (!l) habMemo.day.set(ds, l = all.filter(h => attivaIl(h, ds)).map(h => [h.k, h.name]));
+  return l;
+}
+const habOn = (ds, k) => { const h = habOf(k); return !!h && attivaIl(h, ds); };
+// Abitudini attive almeno un giorno in un periodo; se il periodo non è finito, solo quelle di oggi.
+function habsIn(days) {
+  const today = iso(new Date()), l = days.map(iso);
+  return l[l.length - 1] >= today ? habs(today) : habAll().filter(h => l.some(ds => attivaIl(h, ds))).map(h => [h.k, h.name]);
+}
+function countDay(ds) { const h = S.days[ds]?.h || {}; return habs(ds).filter(([k]) => h[k]).length; }
+function pctDay(ds) { const n = habs(ds).length; return n ? countDay(ds) / n : 0; }
 function streak(k) {
   let d = new Date(), n = 0;
   if (!S.days[iso(d)]?.h?.[k]) d = addD(d, -1);
@@ -594,7 +621,7 @@ function streak(k) {
 
 // ---------- Acqua e anello del giorno ----------
 // I bicchieri stanno in days.h con la chiave "_acqua" (un numero): nessuna colonna in più nel database.
-// Non è un'abitudine: percentuali e grafici guardano solo le chiavi di config.js.
+// Non è un'abitudine: percentuali e grafici guardano solo le abitudini (habs).
 const WATER = { goal: 8, ml: 250, ...(C.water || {}) };
 const waterOf = ds => Number(S.days[ds]?.h?._acqua) || 0;
 // "_acquao" = l'ora di ogni bicchiere segnato oggi ("HH:MM"), per il grafico "Quando bevi".
@@ -615,7 +642,7 @@ function ringParts() {
   const pri = [0, 1, 2].filter(i => top[i] && top[i].trim());
   const tk = attive().filter(([id, t]) => t.date && !isRem(id) && lastDay(t) === ds);
   const w = waterOf(ds), parts = [
-    { p: 'habits', icon: 'habit', n: 'Abitudini', a: countDay(ds), of: HAB.length },
+    { p: 'habits', icon: 'habit', n: 'Abitudini', a: countDay(ds), of: habs(ds).length },
     { p: 'prio', icon: 'list', n: 'Priorità', a: pri.filter(i => topd[i]).length, of: pri.length },
     { p: 'agenda', icon: 'clock', n: 'Attività di oggi', a: tk.filter(([, t]) => t.done).length, of: tk.length },
     { p: 'water', icon: 'drop', n: 'Acqua', a: w, of: WATER.goal, one: 1 },
@@ -776,7 +803,7 @@ function addForm(ds, tm = '') {
   <p class="qk" aria-live="polite"><span>Giorno e ora si compilano da soli mentre scrivi.</span></p>
   <div class="row"><input type="date" name="date" value="${ds}" aria-label="Giorno"><select class="norem" name="area" aria-label="Area">${areaOpts('pers')}</select></div>
   ${remBox(false)}
-  <div class="row norem"><label class="tl">Fino al<input type="date" name="enddate" min="${ds}" aria-label="Fino al (facoltativo, per impegni di più giorni)"></label></div>
+  <div class="row norem"><label class="tl">Fino al<input type="date" name="enddate" aria-label="Fino al (facoltativo, per impegni di più giorni)"></label></div>
   <div class="row norem"><label class="tl">Dalle<input type="time" name="time" value="${tm}" aria-label="Ora di inizio (facoltativa)"></label><label class="tl">alle<input type="time" name="end" aria-label="Ora di fine (facoltativa)"></label></div>
   <label class="cb norem"><input type="checkbox" name="allday"> Tutto il giorno</label>
   <label class="cb norem"><input type="checkbox" name="dl"> È una scadenza (esame, consegna)</label>
@@ -816,7 +843,16 @@ const ICON = {
 const svg = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // Nome breve di un'abitudine per i cerchi: dalla chiave ("medit" → "Medit.", "sveglia" → "Sveglia").
-const shortHab = (k, l) => cap(k) + (new RegExp('\\b' + k + '\\b', 'i').test(l) ? '' : '.');
+// Nome sotto il cerchio: quello scelto; per le abitudini di config.js non rinominate viene dalla chiave; altrimenti la prima parola che dice qualcosa.
+const SHORT_MAX = 9;
+function autoShort(name) {
+  const l = name.trim().split(/\s+/), w = name.trim().length <= SHORT_MAX ? name.trim() : l.find(x => x.length > 2 && !/^(niente|non|fare|una|uno|dei|del|della|delle|alla|alle|con|per|più|meno|almeno|\d+)$/i.test(x)) || l[0];
+  return cap(w.length > SHORT_MAX ? w.slice(0, SHORT_MAX - 1) + '.' : w);
+}
+function shortHab(k, l) {
+  const h = habOf(k); if (h?.short) return h.short;
+  return (C.habits || []).some(x => x.k === k && x.label === l) ? cap(k) + (new RegExp('\\b' + k + '\\b', 'i').test(l) ? '' : '.') : autoShort(l);
+}
 function isoWeek(d) {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())), wd = t.getUTCDay() || 7;
   t.setUTCDate(t.getUTCDate() + 4 - wd);
@@ -1425,9 +1461,9 @@ app.addEventListener('pointercancel', e => hoursDrop(e, true));
 // ---------- Livello Giorno ----------
 let habOff = 0;   // riquadro Abitudini: 0 = oggi, -1 = ieri (per rimediare a una sera dimenticata)
 function viewGiorno() {
-  const d = new Date(), ds = iso(d), day = S.days[ds] || {}, hs = iso(addD(d, habOff)), h = S.days[hs]?.h || {}, n = countDay(hs);
+  const d = new Date(), ds = iso(d), day = S.days[ds] || {}, hs = iso(addD(d, habOff)), h = S.days[hs]?.h || {}, n = countDay(hs), HAB = habs(hs);
   // Abitudini (largo): cerchi spuntabili direttamente, 5 per riga; con più abitudini il riquadro scorre in verticale.
-  const habs = `<div class="habrow${HAB.length > 5 ? ' many' : ''}">${HAB.map(([k, l]) => `<button class="hc${h[k] ? ' on' : ''}${popKey === hs + k ? ' pop' : ''}" data-act="hab" data-d="${hs}" data-k="${esc(k)}" aria-pressed="${!!h[k]}" aria-label="${esc(l)}${habOff ? ', ieri' : ''}">
+  const cerchi = `<div class="habrow${HAB.length > 5 ? ' many' : ''}">${HAB.map(([k, l]) => `<button class="hc${h[k] ? ' on' : ''}${popKey === hs + k ? ' pop' : ''}" data-act="hab" data-d="${hs}" data-k="${esc(k)}" aria-pressed="${!!h[k]}" aria-label="${esc(l)}${habOff ? ', ieri' : ''}">
     <span class="ring">${svg('check')}</span><span>${esc(shortHab(k, l))}</span></button>`).join('')}</div>`;
   // Agenda (alto): impegni in ordine di orario, linea "adesso", passati barrati.
   const nowMin = d.getHours() * 60 + d.getMinutes(), it = dayPlan(d), rows = [];
@@ -1459,7 +1495,7 @@ function viewGiorno() {
   const tp = dayPlan(addD(d, 1)).filter(x => !x.skip && !x.done && !(x.uni && x.rs == null));
   const td = tp.length ? `<ul class="agl">${tp.slice(0, 3).map(x => `<li><span class="t">${x.rem ? svg('star', 'i star') : esc(x.t || '—')}</span><span class="n">${esc(x.uni ? 'Università' : x.n)}</span></li>`).join('')}</ul>${tp.length > 3 ? `<p class="small faint more">+${tp.length - 3}</p>` : ''}`
     : `<p class="small mutd" style="margin:0">${esc(libero(iso(addD(d, 1)))?.n || 'Giornata libera')}.</p>`;
-  return widget('a-hab', 'habits', 'habit', habOff ? 'Abitudini di ieri' : 'Abitudini', `<button class="kn txt hy" data-act="haboff">${habOff ? 'oggi' : 'ieri'}</button><span class="meta">${n} di ${HAB.length}</span>`, habs)
+  return widget('a-hab', 'habits', 'habit', habOff ? 'Abitudini di ieri' : 'Abitudini', `<button class="kn txt hy" data-act="haboff">${habOff ? 'oggi' : 'ieri'}</button><span class="meta">${n} di ${HAB.length}</span>`, cerchi)
     + widget('a-ag', 'agenda', 'clock', 'Agenda', '', ag)
     + widget('a-ac', 'water', 'drop', 'Acqua', `<span class="meta num">${w}<small>/${WATER.goal}</small></span>`, ac)
     + widget('a-pr', 'prio', 'list', 'Priorità', '', pr)
@@ -1484,22 +1520,25 @@ function onePage(cls, hero, kpis, charts) {
     ${charts.map(([, h, c], i) => `<section class="pcard ch${i === on ? ' on' : ''}" data-key="ch${i}"><h2>${h}</h2>${c}</section>`).join('')}</div></div>`;
 }
 // Righe orizzontali: [nome, valore o null], massimo della scala, testo del valore.
-const hbars = (rows, mx, txt) => `<ul class="hbs">${rows.map(([n, v]) => `<li><span>${n}</span><div><i style="transform:scaleX(${(mx ? (v || 0) / mx : 0).toFixed(3)})"></i></div><b>${v === null ? '—' : txt(v)}</b></li>`).join('')}</ul>`;
+const hbars = (rows, mx, txt) => `<ul class="hbs${rows.length > 8 ? ' many' : ''}">${rows.map(([n, v]) => `<li><span>${n}</span><div><i style="transform:scaleX(${(mx ? (v || 0) / mx : 0).toFixed(3)})"></i></div><b>${v === null ? '—' : txt(v)}</b></li>`).join('')}</ul>`;
 function habitsPage() {
-  const now = new Date(), today = iso(now), start = firstDay(), k = habSel, h = S.days[today]?.h || {}, n = countDay(today), tot = HAB.length;
+  const now = new Date(), today = iso(now), start = firstDay(), HAB = habs(today), k = HAB.some(x => x[0] === habSel) ? habSel : '', h = S.days[today]?.h || {}, tot = HAB.length;
   const gg = x => x === 1 ? 'giorno' : 'giorni', name = k ? shortHab(k, HAB.find(x => x[0] === k)[1]) : '';
   // Giorno mostrato in alto: oggi, oppure quello toccato nel calendario (così si corregge)
   const c0 = addD(monday(now), -28), cd = [...Array(35)].map((_, i) => addD(c0, i));
-  const sel = habDay && habDay >= iso(c0) && habDay <= today ? habDay : today, sd = parse(sel), sh = S.days[sel]?.h || {}, sn = countDay(sel);
+  const sel = habDay && habDay >= iso(c0) && habDay <= today ? habDay : today, sd = parse(sel), sh = S.days[sel]?.h || {}, sn = countDay(sel), SH = habs(sel), st = SH.length;
   const tr = trainOf(now), trHab = !tr ? 'Oggi riposo: spunta se hai rispettato il piano' : tr.skip ? esc(tr.why) : 'In programma: ' + esc(tr.n) + ' alle ' + esc(tr.t) + (tr.why ? ' (spostato)' : '');
   const run1 = a => { const t = streak(a).split(' ')[0]; return sel === today && t ? t + ' gg' : ''; };
-  const chips = `<div class="chips row" role="group" aria-label="Abitudine da guardare nei grafici">${[['', 'Tutte'], ...HAB.map(([a, l]) => [a, shortHab(a, l)])].map(([a, l]) => `<button data-act="habsel" data-k="${esc(a)}" aria-pressed="${a === k}">${esc(l)}</button>`).join('')}</div>`;
-  const hero = `<section class="pcard lit"><div class="hhero"><div class="bigring">${ringSvg(tot ? sn / tot : 0)}<b>${sn}<small>/${tot}</small></b></div>
-    <p aria-live="polite"><b>${sel !== today ? longDate(sd) : sn >= tot ? 'Tutto fatto' : sn ? `Ne ${tot - sn === 1 ? 'manca 1' : 'mancano ' + (tot - sn)}` : 'Da iniziare'}</b><span>${sel !== today ? 'Tocca per correggere questo giorno' : HAB.some(x => x[0] === 'allen') && !h.allen && tr ? trHab : 'Tocca un’abitudine per spuntarla'}</span></p>${sel !== today ? `<button class="pill" data-act="habday" data-k="">Oggi</button>` : ''}</div>
-    <div class="hrow" data-key="hr${sel}">${HAB.map(([a, l]) => `<button class="hc${sh[a] ? ' on' : ''}" data-act="hab" data-d="${sel}" data-k="${esc(a)}" aria-pressed="${!!sh[a]}" aria-label="${esc(l)}"><span class="ring">${svg('check')}</span><span>${esc(shortHab(a, l))}</span><em>${run1(a)}</em></button>`).join('')}</div></section>`;
+  // Fino a 5 abitudini si scelgono con i pulsanti in fila; di più non ci stanno e diventano un elenco.
+  const chips = tot > 5 ? `<label class="hpick"><span>Grafici di</span><select data-act="habpick" aria-label="Abitudine da guardare nei grafici">${[['', 'tutte le abitudini'], ...HAB].map(([a, l]) => `<option value="${esc(a)}"${a === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>${svg('right')}</label>`
+    : `<div class="chips row" role="group" aria-label="Abitudine da guardare nei grafici">${[['', 'Tutte'], ...HAB.map(([a, l]) => [a, shortHab(a, l)])].map(([a, l]) => `<button data-act="habsel" data-k="${esc(a)}" aria-pressed="${a === k}">${esc(l)}</button>`).join('')}</div>`;
+  const hero = `<section class="pcard lit"><div class="hhero"><div class="bigring">${ringSvg(st ? sn / st : 0)}<b>${sn}<small>/${st}</small></b></div>
+    <p aria-live="polite"><b>${sel !== today ? longDate(sd) : sn >= st ? 'Tutto fatto' : sn ? `Ne ${st - sn === 1 ? 'manca 1' : 'mancano ' + (st - sn)}` : 'Da iniziare'}</b><span>${sel !== today ? 'Tocca per correggere questo giorno' : HAB.some(x => x[0] === 'allen') && !h.allen && tr ? trHab : 'Tocca un’abitudine per spuntarla'}</span></p>${sel !== today ? `<button class="pill" data-act="habday" data-k="">Oggi</button>` : ''}</div>
+    <div class="hrow${st > 6 ? ' many' : st === 6 ? ' six' : ''}" data-key="hr${sel}">${SH.map(([a, l]) => `<button class="hc${sh[a] ? ' on' : ''}" data-act="hab" data-d="${sel}" data-k="${esc(a)}" aria-pressed="${!!sh[a]}" aria-label="${esc(l)}"><span class="ring">${svg('check')}</span><span>${esc(shortHab(a, l))}</span><em>${run1(a)}</em></button>`).join('')}</div></section>`;
   // Le medie partono dalla prima spunta e non contano oggi, che non è finito.
-  const ok = d => iso(d) >= start && iso(d) < today;
-  const avg = (l, a = k) => l.length ? l.reduce((x, d) => x + dayVal(iso(d), a), 0) / l.length : null;
+  // Di un'abitudine contano solo i giorni in cui era attiva: una nuova parte da quando l'hai creata.
+  const ok = d => iso(d) >= start && iso(d) < today && (!k || habOn(iso(d), k));
+  const avg = (l, a = k) => avgOf((a ? l.filter(d => habOn(iso(d), a)) : l).map(d => dayVal(iso(d), a)));
   const back = (len, end = 1) => [...Array(len)].map((_, i) => addD(now, i - len + 1 - end)).filter(ok);
   const full = d => dayVal(iso(d), k) === 1;
   const d30 = back(30), prev = back(30, 31), m30 = avg(d30), mp = prev.length >= 7 ? avg(prev) : null, diff = m30 !== null && mp !== null ? Math.round((m30 - mp) * 100) : null;
@@ -1507,10 +1546,10 @@ function habitsPage() {
   for (let d = parse(start); iso(d) <= today; d = addD(d, 1)) { if (full(d)) { run++; best = Math.max(best, run); } else if (iso(d) !== today) run = 0; }
   const kpis = [[pc(m30) + (diff ? `<small class="of"> ${diff > 0 ? '+' : '−'}${Math.abs(diff)}</small>` : ''), 'in 30 giorni'], [run, `${gg(run)} di fila${k ? '' : ', tutto fatto'}`], [best, 'il tuo record']];
   // Calendario delle ultime 5 settimane: si tocca un giorno per leggerlo e correggerlo
-  const said = ds => k ? (S.days[ds]?.h?.[k] ? 'fatto' : 'non fatto') : `${countDay(ds)} di ${tot}`;
+  const said = ds => k ? (S.days[ds]?.h?.[k] ? 'fatto' : 'non fatto') : `${countDay(ds)} di ${habs(ds).length}`;
   const cal = `<div class="hcal">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span aria-hidden="true">${x}</span>`).join('')}${cd.map(d => {
-    const ds = iso(d), f = ds > today, v = f ? 0 : dayVal(ds, k);
-    return `<button data-act="habday" data-k="${ds}" class="${v > .7 ? 'hi' : ''}${ds === today ? ' td' : ''}" style="--p:${v.toFixed(2)}" aria-pressed="${ds === sel}" aria-label="${longDate(d)}: ${f ? 'non ancora' : said(ds)}"${f ? ' disabled' : ''}>${d.getDate()}</button>`;
+    const ds = iso(d), f = ds > today || (!!k && !habOn(ds, k)), v = f ? 0 : dayVal(ds, k);
+    return `<button data-act="habday" data-k="${ds}" class="${v > .7 ? 'hi' : ''}${ds === today ? ' td' : ''}" style="--p:${v.toFixed(2)}" aria-pressed="${ds === sel}" aria-label="${longDate(d)}: ${ds > today ? 'non ancora' : f ? 'non attiva' : said(ds)}"${f ? ' disabled' : ''}>${d.getDate()}</button>`;
   }).join('')}</div>`;
   // 12 settimane
   const dm = d => `${d.getDate()}/${d.getMonth() + 1}`;
@@ -1528,7 +1567,7 @@ function habitsPage() {
   let link = '';
   if (k && tot > 1) {
     const l60 = back(60), yes = l60.filter(full), no = l60.filter(d => !full(d));
-    const oth = l => Math.round(l.reduce((a, d) => a + (countDay(iso(d)) - dayVal(iso(d), k)) / (tot - 1), 0) / l.length * 100);
+    const oth = l => Math.round(l.reduce((a, d) => a + (countDay(iso(d)) - dayVal(iso(d), k)) / Math.max(1, habs(iso(d)).length - 1), 0) / l.length * 100);
     link = `${yes.length >= 5 && no.length >= 5 ? hbars([['Se la fai', oth(yes)], ['Se la salti', oth(no)]], 100, pt) + '<p class="hint">Quante delle altre abitudini completi in quei giorni, ultimi 60 giorni.</p>' : '<p class="sub">Servono almeno 5 giorni in cui l’hai fatta e 5 in cui l’hai saltata.</p>'}`;
   }
   const of = k ? ': ' + esc(name) : '';
@@ -1577,7 +1616,7 @@ function trainPage() {
   const types = [...new Set(all.map(x => base(x.tr.n)))].map(t => [t, all.filter(x => base(x.tr.n) === t)]);
   const byType = types.length > 1 ? `${enough ? hbars(types.map(([t, l]) => [esc(t), rate(l)]), 100, pt) + `<p class="hint">${types.map(([t, l]) => `${esc(t)}: ${l.filter(x => x.done).length} su ${l.length}`).join(', ')}.</p>` : few}` : '';
   // Le altre abitudini nei giorni previsti
-  const yes = all.filter(x => x.done), no = all.filter(x => !x.done), oth = l => Math.round(l.reduce((a, x) => a + (countDay(x.ds) - (x.done ? 1 : 0)) / Math.max(1, HAB.length - 1), 0) / l.length * 100);
+  const yes = all.filter(x => x.done), no = all.filter(x => !x.done), oth = l => Math.round(l.reduce((a, x) => a + (countDay(x.ds) - (x.done ? 1 : 0)) / Math.max(1, habs(x.ds).length - 1), 0) / l.length * 100);
   const link = `${yes.length >= 5 && no.length >= 5 ? hbars([['Se ti alleni', oth(yes)], ['Se salti', oth(no)]], 100, pt) + '<p class="hint">Quante delle altre abitudini completi nei giorni con un allenamento previsto.</p>' : '<p class="sub">Servono almeno 5 allenamenti fatti e 5 saltati.</p>'}`;
   return onePage('otr', hero, kpis, [['Settimane', 'Settimana per settimana', weeks], ['Giorni', 'In quali giorni ti alleni', byDay], ...(byType ? [['Tipo', 'Per tipo', byType]] : []), ['Abitudini', 'Allenamento e altre abitudini', link]]);
 }
@@ -1588,7 +1627,7 @@ const avgOf = l => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null;
 function monthStats(off) {
   const { first, days } = monthInfo(off), start = firstDay(), today = iso(new Date()), l = days.map(iso).filter(ds => ds >= start && ds < today);
   const tr = trainingsOf(days).filter(x => x.ds >= start && x.ds < today);
-  return { first, l, hab: avgOf(l.map(pctDay)), one: HAB.map(([k]) => avgOf(l.map(ds => dayVal(ds, k)))), tr: tr.length ? tr.filter(x => x.done).length / tr.length : null, wat: avgOf(l.map(waterOf).filter(x => x)), full: l.filter(ds => pctDay(ds) === 1).length };
+  return { first, l, hab: avgOf(l.map(pctDay)), one: Object.fromEntries(habAll().map(({ k }) => [k, avgOf(l.filter(ds => habOn(ds, k)).map(ds => dayVal(ds, k)))])), tr: tr.length ? tr.filter(x => x.done).length / tr.length : null, wat: avgOf(l.map(waterOf).filter(x => x)), full: l.filter(ds => pctDay(ds) === 1).length };
 }
 // Ore in agenda per area (impegni fissi compresi); gli orari sovrapposti contano una volta sola.
 function areaHours(d) {
@@ -1607,7 +1646,8 @@ function statsPage() {
   // Mesi: due barre per voce, questo mese sopra e quello prima sotto
   const row = (n, x, z, tx, dt) => `<li><span>${esc(n)}</span><div><i style="transform:scaleX(${Math.min(1, x || 0).toFixed(3)})"></i><i class="pv" style="transform:scaleX(${Math.min(1, z || 0).toFixed(3)})"></i></div><b>${x === null ? '—' : tx}</b><em>${dt}</em></li>`;
   const wg = v => v === null ? null : v / WATER.goal;
-  const mesi = `<p class="cleg2"><span><i></i>${mn(a)}</span><span><i class="pv"></i>${mn(b)}</span></p><ul class="cmp">${HAB.map(([k, l], i) => k === 'allen' ? '' : row(shortHab(k, l), a.one[i], b.one[i], pc(a.one[i]), dp(a.one[i], b.one[i]))).join('')}${row('Allenamenti', a.tr, b.tr, pc(a.tr), dp(a.tr, b.tr))}${row('Acqua', wg(a.wat), wg(b.wat), pc(wg(a.wat)), dp(wg(a.wat), wg(b.wat)))}</ul>`;
+  const hm = habAll().filter(h => h.k !== 'allen' && (a.one[h.k] !== null || b.one[h.k] !== null || (!stOff && habOn(today, h.k))));   // anche quelle eliminate, nei mesi in cui c'erano
+  const mesi = `<p class="cleg2"><span><i></i>${mn(a)}</span><span><i class="pv"></i>${mn(b)}</span></p><ul class="cmp${hm.length > 7 ? ' many' : ''}">${hm.map(({ k, name }) => row(shortHab(k, name), a.one[k], b.one[k], pc(a.one[k]), dp(a.one[k], b.one[k]))).join('')}${row('Allenamenti', a.tr, b.tr, pc(a.tr), dp(a.tr, b.tr))}${row('Acqua', wg(a.wat), wg(b.wat), pc(wg(a.wat)), dp(wg(a.wat), wg(b.wat)))}</ul>`;
   // Anno: una riga per mese, un quadratino per giorno; toccando la riga si apre quel mese
   const yd = Object.keys(S.days).filter(ds => ds.slice(0, 4) === String(y) && ds >= start && ds < today && countDay(ds) > 0), full = yd.filter(ds => pctDay(ds) === 1).length, cm = now.getFullYear() * 12 + now.getMonth();
   const anno = `<p class="trsum"><b>${y}</b>: ${yd.length} ${yd.length === 1 ? 'giorno segnato' : 'giorni segnati'}, ${full} con tutto fatto</p><div class="yr">${MM.map((m, i) => {
@@ -1672,7 +1712,7 @@ function waterPage() {
 }
 function pageView(p = sheet.p, below = false) {
   const [title, fn] = PAGES[p];
-  return `<div class="page" data-key="page-${p}"${below ? ' inert' : ''} role="dialog" aria-modal="true" aria-label="${title}"><header class="phd"><button class="rbtn glass" data-act="close" aria-label="Indietro">${svg('left')}</button><div class="tx"><h1>${title}</h1><p>${p === 'finp' && FL.st === 'aperto' ? `Movimenti fino al ${longDate(parse(FL.d.fine)).toLowerCase()}` : longDate(new Date())}</p></div></header>${fn()}</div>`;
+  return `<div class="page" data-key="page-${p}"${below ? ' inert' : ''} role="dialog" aria-modal="true" aria-label="${title}"><header class="phd"><button class="rbtn glass" data-act="close" aria-label="Indietro">${svg('left')}</button><div class="tx"><h1>${title}</h1><p>${p === 'finp' && FL.st === 'aperto' ? `Movimenti fino al ${longDate(parse(FL.d.fine)).toLowerCase()}` : longDate(new Date())}</p></div>${p === 'habits' ? '<button class="pill phb" data-act="habman">Modifica</button>' : ''}</header>${fn()}</div>`;
 }
 
 // Contenuto dei pannelli (tappa 1: le funzioni di sempre; il nuovo aspetto arriva alla tappa 2).
@@ -1705,8 +1745,9 @@ function panelBody(p) {
     const days = weekDays(), today = iso(new Date());
     return ['Abitudini della settimana', `<div class="scroll"><table class="grid">
       <thead><tr><th></th>${days.map(d => `<th class="${iso(d) === today ? 'td' : ''}">${GS[d.getDay()]}<small>${d.getDate()}</small></th>`).join('')}</tr></thead>
-      <tbody>${HAB.map(([k, l]) => `<tr><th scope="row">${esc(l)}</th>${days.map(d => {
+      <tbody>${habsIn(days).map(([k, l]) => `<tr><th scope="row">${esc(l)}</th>${days.map(d => {
         const dd = iso(d), on = S.days[dd]?.h?.[k];
+        if (!habOn(dd, k)) return '<td class="na">–</td>';
         return `<td><button class="dotb${on ? ' on' : ''}" data-act="hab" data-d="${dd}" data-k="${esc(k)}" aria-pressed="${!!on}" aria-label="${esc(l)}, ${GG[d.getDay()]} ${d.getDate()}"></button></td>`;
       }).join('')}</tr>`).join('')}
       <tr class="pct"><th scope="row">Totale</th>${days.map(d => { const dd = iso(d); return `<td>${dd > today ? '–' : Math.round(pctDay(dd) * 100) + '%'}</td>`; }).join('')}</tr></tbody></table></div>`];
@@ -1738,6 +1779,8 @@ function panelBody(p) {
   if (p === 'ortrain') return ['Allenamenti', ortrainView()];
   if (p === 'orrec') return [sheet.id ? 'Impegno fisso' : 'Nuovo impegno fisso', orrecView(sheet.id)];
   if (p === 'orvac') return [sheet.id ? 'Vacanza' : 'Nuova vacanza', orvacView(sheet.id)];
+  if (p === 'habman') return ['Le tue abitudini', habManView()];
+  if (p === 'habed') return [sheet.id ? 'Modifica abitudine' : 'Nuova abitudine', habEdView(sheet.id)];
   if (p === 'restore') return ['Ripristina backup', bkView()];
   if (p === 'fintel') return ['Finanze sul telefono', finTelView()];
   if (p === 'finup') return ['Carica estratti', finUpView()];
@@ -1829,11 +1872,11 @@ function weeksView() {
     <button class="addrow" data-act="wkgo" data-v="${s.i}">Apri questa settimana</button>`;
 }
 function viewSett() {
-  const today = iso(new Date()), days = weekDays(), pct = pctOf(days);
+  const today = iso(new Date()), days = weekDays(), pct = pctOf(days), HAB = habsIn(days);
   // Abitudini: griglia pallini con TUTTE le abitudini; la riga dei giorni resta ferma, le abitudini scorrono
   // (si vedono 3 righe e mezza, così si capisce che sotto ce ne sono altre).
   const hg = `<div class="hgw"><div class="hg hgh"><span></span>${days.map(d => `<span class="hl1${iso(d) === today ? ' td' : ''}">${GS[d.getDay()].charAt(0)}</span>`).join('')}</div>
-    <div class="hg hgb${HAB.length > 3 ? ' many' : ''}">${HAB.map(([k, l]) => `<span class="hn">${esc(shortHab(k, l))}</span>${days.map(d => { const ds = iso(d); return `<i class="pd2 ${ds > today ? 'fut' : S.days[ds]?.h?.[k] ? 'on' : ''}"></i>`; }).join('')}`).join('')}</div></div>`;
+    <div class="hg hgb${HAB.length > 3 ? ' many' : ''}">${HAB.map(([k, l]) => `<span class="hn">${esc(shortHab(k, l))}</span>${days.map(d => { const ds = iso(d); return `<i class="pd2 ${!habOn(ds, k) ? 'na' : ds > today ? 'fut' : S.days[ds]?.h?.[k] ? 'on' : ''}"></i>`; }).join('')}`).join('')}</div></div>`;
   // Giorni: impegno principale e quanti altri ce ne sono (università e rientro contano come uno; i reminder sono già scritti).
   const more = d => { const n = dayPlan(d).filter(x => !x.skip && !x.rem && !(x.uni && x.rs == null)).length - 1; return n > 0 ? `<small>+${n}</small>` : ''; };
   const gi = `<ul class="gl">${days.map(d => { const ds = iso(d); return `<li class="${ds < today ? 'past' : ds === today ? 'td' : ''}"><b>${cap(DOW[d.getDay()])} <em>${d.getDate()}</em></b><span>${esc(mainOf(d))}</span>${more(d)}</li>`; }).join('')}</ul>`;
@@ -1891,9 +1934,9 @@ const MAX_MARKS = 4;
 const dayMarks = (n, nd, nr) => `<span class="marks" aria-hidden="true">${[...Array(Math.min(n, MAX_MARKS))].map((_, i) => `<i class="mk${i < nr ? ' rm' : i < nr + nd ? ' dd' : ''}"></i>`).join('')}${n > MAX_MARKS ? '<b>+</b>' : ''}</span>`;
 // Per ogni abitudine: percentuale nel mese, giorni fatti e serie più lunga (solo fino a oggi).
 function habitStats(days) {
-  const today = iso(new Date()), past = days.filter(d => iso(d) <= today);
-  return HAB.map(([k, l]) => {
-    let n = 0, run = 0, best = 0;
+  const today = iso(new Date()), all = days.filter(d => iso(d) <= today);
+  return habsIn(days).map(([k, l]) => {
+    let n = 0, run = 0, best = 0; const past = all.filter(d => habOn(iso(d), k));
     for (const d of past) { if (S.days[iso(d)]?.h?.[k]) { n++; run++; best = Math.max(best, run); } else run = 0; }
     return { k, l, n, of: past.length, pct: past.length ? Math.round(n / past.length * 100) : 0, best };
   });
@@ -1938,7 +1981,7 @@ function setOrari(sec, val, dal) {
   sheet = sheetBack(); putMany(out);
 }
 const riga = (icon, n, sub, p, id = '') => `<li><button data-act="orapri" data-p="${p}" data-id="${esc(id)}"><span class="ic">${svg(icon)}</span><span class="rn">${esc(n)}<small>${esc(sub)}</small></span>${svg('right')}</button></li>`;
-const noTab = () => setOk ? '' : '<p class="finerr" role="alert">Per cambiare gli orari manca un passaggio su Supabase: incolla ed esegui <b>migrazione_orari.sql</b>.</p>';
+const noTab = () => setOk ? '' : '<p class="finerr" role="alert">Per salvare qui manca un passaggio su Supabase: incolla ed esegui <b>migrazione_orari.sql</b>.</p>';
 function orariView() {
   const today = iso(new Date()), O = orari(today), sum = fixedSummary(), u = sum.find(x => x[0] === 'Università' && O.uni), tr = ORD.filter(w => O.train[w]);
   const fut = setOf('o-').filter(([, v]) => v.dal > today).sort((a, b) => a[1].dal.localeCompare(b[1].dal)), vac = setOf('v-').filter(([, v]) => v.to >= today).sort((a, b) => a[1].from.localeCompare(b[1].from));
@@ -1979,6 +2022,58 @@ function orvacView(id) {
     <div class="row"><label class="tl">Fino al<input type="date" name="to" value="${esc(v.to)}" required aria-label="Ultimo giorno"></label></div>
     <label class="cb"><input type="checkbox" name="allen"${v.allen ? ' checked' : ''}> Sospendi anche gli allenamenti</label>
     ${fine(id ? `<button type="button" class="ghost" data-act="ordel" data-id="${esc(id)}">Elimina</button>` : '')}`;
+}
+// ---------- Aggiungere, cambiare, eliminare le abitudini ----------
+// Si aprono da "Modifica" nella schermata Abitudini. "allen" è legata al piano degli allenamenti: si rinomina ma non si elimina.
+const HAB_MAX = 12;
+const habRow = (h, x) => ['a-' + h.k, { name: h.name, short: h.short || '', ord: h.ord, on: h.on, ...x }, 'settings'];
+function habSave(list) { lastDel = ['many', list.map(([id]) => [id, S.settings[id] || null, 'settings'])]; putMany(list); }
+const habSpan = h => { const [a, b] = h.on[h.on.length - 1]; return b ? `${a ? gma(a) + ' – ' : 'fino al '}${gma(b)}` : a ? 'dal ' + gma(a) : ''; };
+function habManView() {
+  const today = iso(new Date()), l = habAll().filter(h => attivaIl(h, today)), old = habAll().filter(h => !attivaIl(h, today));
+  return `${noTab()}<section class="card"><ul class="orl habl">${l.map((h, i) => `<li><button data-act="habed" data-id="${esc(h.k)}" aria-label="Modifica: ${esc(h.name)}"><span class="rn">${esc(h.name)}<small>${h.k === 'allen' ? 'Collegata al piano degli allenamenti' : [esc(shortHab(h.k, h.name)), habSpan(h)].filter(Boolean).join(' · ')}</small></span></button>
+    <button class="hmv" data-act="habmove" data-id="${esc(h.k)}" data-v="-1" aria-label="Sposta su: ${esc(h.name)}"${i && setOk ? '' : ' disabled'}>${svg('right')}</button><button class="hmv dn" data-act="habmove" data-id="${esc(h.k)}" data-v="1" aria-label="Sposta giù: ${esc(h.name)}"${i < l.length - 1 && setOk ? '' : ' disabled'}>${svg('right')}</button></li>`).join('')}</ul>
+    ${l.length < HAB_MAX ? '<button class="addrow" data-act="habed" data-id="">+ Nuova abitudine</button>' : `<p class="hint">Sono già ${HAB_MAX}: per aggiungerne una, eliminane un’altra.</p>`}</section>
+  ${old.length ? `<section class="card"><h2>Eliminate</h2><ul class="orl habl">${old.map(h => `<li><span class="rn">${esc(h.name)}<small>${habSpan(h)}</small></span><button class="ghost" data-act="habre" data-id="${esc(h.k)}"${setOk && l.length < HAB_MAX ? '' : ' disabled'} aria-label="Riattiva: ${esc(h.name)}">Riattiva</button></li>`).join('')}</ul><p class="hint">Restano nelle statistiche dei mesi in cui c’erano.</p></section>` : ''}`;
+}
+function habEdView(k) {
+  const h = habOf(k) || { name: '', short: '' };
+  return `${noTab()}<form data-form="habed" data-id="${esc(k || '')}"><label class="hfl">Nome<input name="name" maxlength="40" value="${esc(h.name)}" placeholder="Leggere 10 pagine" required autocomplete="off"></label>
+    <label class="hfl">Nome breve, sotto il cerchio<input name="short" maxlength="${SHORT_MAX}" value="${esc(h.short || '')}" placeholder="${esc(h.name ? shortHab(k, h.name) : 'Leggere')}" autocomplete="off"></label>
+    <p class="hint">${!k ? 'I suoi grafici si creano da soli e contano da oggi: i giorni passati non si abbassano.' : k === 'allen' ? 'Puoi cambiarle nome, ma non eliminarla: serve alle statistiche degli allenamenti.' : 'Cambia solo il nome. Se diventa un’abitudine diversa, creane una nuova: così lo storico non si mescola.'}</p>
+    ${fine(k && k !== 'allen' ? `<button type="button" class="ghost" data-act="habdel" data-id="${esc(k)}"${setOk ? '' : ' disabled'}>Elimina</button>` : '')}`;
+}
+function habSubmit(f, fd) {
+  const k = f.dataset.id, name = String(fd.get('name') || '').trim().replace(/\s+/g, ' '), short = String(fd.get('short') || '').trim(), today = iso(new Date());
+  if (!setOk) return;
+  if (!name) return flash('Scrivi un nome');
+  const eq = habAll().find(h => h.k !== k && h.name.toLowerCase() === name.toLowerCase());
+  if (eq) return flash(attivaIl(eq, today) ? 'C’è già un’abitudine con questo nome' : 'È tra quelle eliminate: puoi riattivarla', false, 3500);
+  if (k) { const h = habOf(k); if (!h) return; sheet = sheetBack(); habSave([habRow(h, { name, short })]); return flash('Abitudine aggiornata', true); }
+  if (habs(today).length >= HAB_MAX) return flash(`Puoi averne al massimo ${HAB_MAX}`);
+  const id = 'x' + uid();
+  // Si torna nella schermata con la nuova abitudine già scelta: i suoi grafici ci sono e si riempiono giorno per giorno.
+  habSel = id; habDay = habWeek = ''; pgTab = 0; sheet = { kind: 'page', p: 'habits' };
+  habSave([habRow({ k: id, name, short, ord: Math.min(999, Math.max(-1, ...habAll().map(h => h.ord)) + 1), on: [[today, null]] })]);
+  flash('Abitudine aggiunta', true);
+}
+function habDelete(k) {
+  const h = habOf(k), today = iso(new Date()); if (!h || k === 'allen' || !attivaIl(h, today)) return;
+  const on = h.on.slice(0, -1), [a] = h.on[h.on.length - 1];
+  if (a !== today) on.push([a, iso(addD(new Date(), -1))]);   // creata (o riattivata) oggi: quel periodo sparisce del tutto
+  if (habSel === k) habSel = '';
+  sheet = sheetBack(); habSave([on.length ? habRow(h, { on }) : ['a-' + k, null, 'settings']]);
+  flash('Eliminata, lo storico resta', true, 6000);
+}
+function habRevive(k) {
+  const h = habOf(k), today = iso(new Date()); if (!h || attivaIl(h, today) || habs(today).length >= HAB_MAX) return;
+  const [a, b] = h.on[h.on.length - 1], ieri = b === iso(addD(new Date(), -1));   // eliminata oggi: il periodo continua senza buchi
+  habSave([habRow(h, { on: ieri ? [...h.on.slice(0, -1), [a, null]] : [...h.on, [today, null]] })]); flash('Riattivata da oggi', true);
+}
+function habMove(k, v) {
+  const today = iso(new Date()), l = habAll().filter(h => attivaIl(h, today)), i = l.findIndex(h => h.k === k), j = i + v; if (i < 0 || !l[j]) return;
+  [l[i], l[j]] = [l[j], l[i]];
+  habSave(l.map((h, n) => [h, n]).filter(([h, n]) => h.ord !== n).map(([h, n]) => habRow(h, { ord: n })));
 }
 // Salvataggio dei moduli qui sopra; se qualcosa non torna lo dice e il pannello resta aperto.
 function orariSubmit(f, fd) {
@@ -2049,7 +2144,7 @@ function viewMese() {
     : '<p class="small mutd" style="margin:0">Scegli 1 o 2 obiettivi.</p>';
   // Statistiche: barre per abitudine.
   const st = habitStats(days);
-  const bars = `<div class="bars">${st.map(s => `<div class="bar"><i style="height:${Math.max(4, s.pct)}%"></i><span>${esc(cap(s.k).slice(0, 2))}</span></div>`).join('')}</div>`;
+  const bars = `<div class="bars">${st.map(s => `<div class="bar"><i style="height:${Math.max(4, s.pct)}%"></i><span>${esc(shortHab(s.k, s.l).slice(0, 2))}</span></div>`).join('')}</div>`;
   // Orari e vacanze: la prossima pausa, poi gli impegni fissi.
   const OT = orari(today).train, tn = ORD.filter(w => OT[w]).map(w => OT[w].name.replace(/\s*\(.*\)$/, '')), pr = prossime(1)[0], fx = `<ul class="fl">${pr ? `<li>${pr[1] < today ? `${esc(pr[0])} fino al ${gma(pr[2])}` : `${gma(pr[1]).replace(/ \d{4}$/, '')} · ${esc(pr[0])}`}</li>` : ''}${fixedSummary().slice(0, -[...new Set(tn)].length || undefined).slice(0, 3).map(([n, w]) => `<li>${esc(n.split(' ')[0])} · ${esc(w)}</li>`).join('')}${tn.length ? `<li>Allenamenti · ${daysTxt(ORD.filter(w => OT[w]))}</li>` : ''}</ul>`;
   return widget('a-cal', 'day', 'cal', 'Calendario', `<span class="meta">abitudini ${pct === null ? '—' : pct + '%'}</span>`, cal)
@@ -2061,7 +2156,7 @@ function viewMese() {
 
 // Icona e riga di riepilogo di ogni pannello.
 const PANEL_ICON = { finup: 'fin', fintel: 'fin', ring: 'target', habits: 'habit', agenda: 'clock', prio: 'list', late: 'hourglass', tomorrow: 'moon', add: 'plus', menu: 'more',
-  whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', soon: 'flag', weeks: 'bars', fixed: 'sun', oruni: 'cal', ortrain: 'dumbbell', orrec: 'pin', orvac: 'sun' };
+  whab: 'habit', wdays: 'cal', wtrain: 'dumbbell', day: 'cal', deadlines: 'flag', goals: 'target', stats: 'bars', soon: 'flag', weeks: 'bars', fixed: 'sun', oruni: 'cal', ortrain: 'dumbbell', orrec: 'pin', orvac: 'sun', habman: 'habit', habed: 'habit' };
 const longDate = d => `${GG[d.getDay()]} ${d.getDate()} ${MM[d.getMonth()]}`;
 const impegni = n => n === 1 ? '1 impegno' : `${n} impegni`;
 // "2 impegni · 1 reminder": i reminder non contano come impegni.
@@ -2088,6 +2183,8 @@ function panelSub(p) {
     case 'fixed': return 'Università, allenamenti, feste';
     case 'oruni': case 'ortrain': return 'Settimana tipo';
     case 'orrec': return 'Ogni settimana, o ogni tante';
+    case 'habman': return `${habs().length} attive, al massimo ${HAB_MAX}`;
+    case 'habed': return sheet.id ? 'Lo storico resta com’è' : 'Conta da oggi';
     case 'orvac': return 'Dal primo all’ultimo giorno';
     case 'menu': return 'Versione ' + VERSION;
     case 'fintel': return 'Solo da guardare, protette da password';
@@ -2102,7 +2199,7 @@ function openSheet(s) {
   if (s.kind === 'page') app.querySelector('.page [data-act=close]')?.focus({ preventScroll: true });
 }
 // Un pannello aperto sopra una schermata intera, chiudendosi, torna a quella schermata.
-const sheetBack = () => sheet?.back ? { kind: 'page', p: sheet.back } : sheet?.from ? { kind: 'panel', p: sheet.from } : null;
+const sheetBack = () => sheet?.from ? { kind: 'panel', p: sheet.from, ...(sheet.back ? { back: sheet.back } : {}) } : sheet?.back ? { kind: 'page', p: sheet.back } : null;
 // Schermata intera: esce verso destra e la pagina sotto torna al suo posto.
 const PAGE_MS = 340;
 let leaving = false;
@@ -2264,6 +2361,11 @@ app.addEventListener('click', async e => {
   else if (a === 'waterset') { const n = +b.dataset.v; setWater(waterOf(iso(new Date())) === n ? n - 1 : n); }   // toccare l'ultima goccia piena la toglie
   else if (a === 'waterrange') { waterRange = b.dataset.v; waterSel = ''; render(true); }
   else if (a === 'watersel') { waterSel = b.dataset.k; render(true); }
+  else if (a === 'habman') openSheet({ kind: 'panel', p: 'habman' });
+  else if (a === 'habed') { openSheet({ kind: 'panel', p: 'habed', id, from: 'habman', ...(sheet?.back ? { back: sheet.back } : {}) }); if (!id) app.querySelector('form[data-form=habed] [name=name]')?.focus(); }
+  else if (a === 'habdel') habDelete(id);
+  else if (a === 'habre') habRevive(id);
+  else if (a === 'habmove') habMove(id, +b.dataset.v);
   else if (a === 'habsel') { habSel = b.dataset.k; render(true); }
   else if (a === 'habday') { habDay = b.dataset.k; render(true); }
   else if (a === 'pgtab') { pgTab = +b.dataset.v; render(true); }
@@ -2343,13 +2445,15 @@ app.addEventListener('click', async e => {
   }
 });
 app.addEventListener('input', e => {
+  if (e.target.name === 'name' && e.target.form?.dataset.form === 'habed') e.target.form.elements.short.placeholder = e.target.value.trim() ? autoShort(e.target.value) : 'Leggere';
   const f = e.target.form; if (!f || f.dataset.form !== 'task') return;
   if (e.target.name !== 'title') e.target.dataset.man = '1';   // campo cambiato a mano: la scrittura veloce non lo tocca più
   if (e.target.name === 'ripd') f.dataset.wman = '1';
   quickFill(f); ripFill(f);
 });
 app.addEventListener('change', e => {
-  const t = e.target; if (t.dataset.act !== 'top') return;
+  const t = e.target; if (t.dataset.act === 'habpick') { habSel = t.value; t.blur(); return render(true); }
+  if (t.dataset.act !== 'top') return;
   const ds = t.dataset.d || iso(new Date()), top = [...(S.days[ds]?.top || ['', '', ''])]; top[+t.dataset.i] = t.value.trim();
   setDay(ds, { top }, true);
 });
@@ -2526,7 +2630,7 @@ function scShow(box, b, x) {
     const q = [...b.querySelectorAll('i')], r0 = q[0].getBoundingClientRect(), r1 = q[30].getBoundingClientRect(), j = Math.max(0, Math.min(30, Math.floor((x - r0.left) / (r1.right - r0.left) * 31))), i = q[j];
     if (i.matches('.x,.no') || i.classList.contains('cur')) return;
     box.querySelector('i.cur')?.classList.remove('cur'); i.classList.add('cur');
-    const day = `${b.dataset.m}-${pad(j + 1)}`; box.parentElement.querySelector('.trsum').innerHTML = `<b>${longDate(parse(day))}</b>: ${countDay(day)} di ${HAB.length} abitudini`;
+    const day = `${b.dataset.m}-${pad(j + 1)}`; box.parentElement.querySelector('.trsum').innerHTML = `<b>${longDate(parse(day))}</b>: ${countDay(day)} di ${habs(day).length} abitudini`;
     return;
   }
   if (b.getAttribute('aria-pressed') === 'true') return;
@@ -2613,6 +2717,7 @@ app.addEventListener('submit', async e => {
   }
   if (f.dataset.form === 'finpw') return finSetPw(String(fd.get('pw')), String(fd.get('pw2')));
   if (f.dataset.form === 'finopenpw') return finPwEnter(String(fd.get('pw')));
+  if (f.dataset.form === 'habed') return habSubmit(f, fd);
   if (['oruni', 'ortrain', 'orrec', 'orvac'].includes(f.dataset.form)) return orariSubmit(f, fd);
   if (f.dataset.form === 'fxtime') { const t = String(fd.get('t') || ''); if (t) { setFx(f.dataset.d, f.dataset.k, { t }); flash('Orario cambiato solo per questo giorno'); } return; }
   const raw = String(fd.get('title') || '').trim(), title = (f.dataset.form === 'task' && parseQuick(raw)?.title) || raw; if (!title) return;

@@ -13,6 +13,7 @@ window.AGENDA_CONFIG = {
 
   // Abitudini: la chiave (k) non va cambiata dopo che hai iniziato a usarle,
   // altrimenti lo storico di quella abitudine non viene più mostrato.
+  // Abitudini di partenza: si cambiano dentro l’agenda (Abitudini → Modifica). Non toccare le chiavi "k": tengono lo storico.
   habits: [
     { k: "sveglia", label: "Alzarsi alla sveglia" },
     { k: "spese", label: "Niente spese inutili" },
