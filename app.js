@@ -31,7 +31,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2026-12-30.2';
+const VERSION = '2027-01-01.1';
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
 function cacheSave() { try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) {} }
@@ -1466,7 +1466,7 @@ app.addEventListener('pointercancel', e => hoursDrop(e, true));
 let habOff = 0;   // riquadro Abitudini: 0 = oggi, -1 = ieri (per rimediare a una sera dimenticata)
 function viewGiorno() {
   const d = new Date(), ds = iso(d), day = S.days[ds] || {}, hs = iso(addD(d, habOff)), h = S.days[hs]?.h || {}, n = countDay(hs), HAB = habs(hs);
-  // Abitudini (largo): cerchi spuntabili direttamente, 5 per riga; con più abitudini il riquadro scorre in verticale.
+  // Abitudini (largo): cerchi spuntabili direttamente, una riga sola; con più di 5 abitudini scorre di lato.
   const cerchi = `<div class="habrow${HAB.length > 5 ? ' many' : ''}">${HAB.map(([k, l]) => `<button class="hc${h[k] ? ' on' : ''}${popKey === hs + k ? ' pop' : ''}" data-act="hab" data-d="${hs}" data-k="${esc(k)}" aria-pressed="${!!h[k]}" aria-label="${esc(l)}${habOff ? ', ieri' : ''}">
     <span class="ring">${svg('check')}</span><span>${esc(shortHab(k, l))}</span></button>`).join('')}</div>`;
   // Agenda (alto): impegni in ordine di orario, linea "adesso", passati barrati.
@@ -2582,7 +2582,7 @@ function goMonth(dir, ms) {
   slideTo(trk, -100 - dir * 100, done, ms, { dir });
 }
 app.addEventListener('pointerdown', e => {
-  if (sheet || sw || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (sheet || sw || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('.habrow.many')) return;   // la riga delle abitudini scorre da sola
   const cal = e.target.closest('.calpager'), pager = !cal && !isDesk() && e.target.closest('.pager');
   const box = cal || pager; if (!box) return;
   sw = { cal: !!cal, box, trk: box.querySelector(':scope > .trk'), id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false, pts: [] };
@@ -2674,10 +2674,28 @@ function scEnd(e, cancel) {
 app.addEventListener('pointerup', e => scEnd(e, false));
 app.addEventListener('pointercancel', e => scEnd(e, true));
 app.addEventListener('pointerleave', () => { if (hov) { hov = null; render(); } });
+// Riga delle abitudini che scorre di lato: col dito ci pensa il telefono; al computer si usa la rotellina o si trascina col mouse.
+let hx = null;
+app.addEventListener('wheel', e => {
+  const r = e.target.closest('.habrow.many,.hrow.many'); if (!r || e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+  const a = r.scrollLeft; r.scrollLeft += e.deltaMode ? e.deltaY * 30 : e.deltaY;
+  if (r.scrollLeft !== a) e.preventDefault();   // in fondo alla riga torna a scorrere la pagina
+}, { passive: false });
+app.addEventListener('pointerdown', e => {
+  const r = e.pointerType === 'mouse' && e.button === 0 && e.target.closest('.habrow.many,.hrow.many');
+  hx = r ? { r, id: e.pointerId, x: e.clientX, l: r.scrollLeft, on: false } : null;
+});
+app.addEventListener('pointermove', e => {
+  if (!hx || e.pointerId !== hx.id) return;
+  const dx = e.clientX - hx.x;
+  if (!hx.on) { if (Math.abs(dx) < 6) return; hx.on = true; try { hx.r.setPointerCapture(e.pointerId); } catch (x) {} }
+  hx.r.scrollLeft = hx.l - dx;
+});
+for (const t of ['pointerup', 'pointercancel']) app.addEventListener(t, () => { if (hx?.on) swJust = Date.now(); hx = null; });
 // Schermata intera: trascinando verso destra si torna indietro, come sull'iPhone.
 let pgd = null;
 app.addEventListener('pointerdown', e => {
-  const pg = e.pointerType !== 'mouse' && sheet?.kind === 'page' && !e.target.closest('.wc,.yr') && e.target.closest('.page');   // sui grafici il dito legge i valori
+  const pg = e.pointerType !== 'mouse' && sheet?.kind === 'page' && !e.target.closest('.wc,.yr,.hrow.many') && e.target.closest('.page');   // sui grafici il dito legge i valori
   if (pg && !pgd && !pg.dataset.out) pgd = { pg, id: e.pointerId, x: e.clientX, y: e.clientY, on: false, pts: [] };
 });
 app.addEventListener('pointermove', e => {

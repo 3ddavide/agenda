@@ -65,7 +65,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   (nel giorno di riposo la spunta vuol dire "piano rispettato"), non quelli saltati con ⋯; i facoltativi non rompono il piano.
   **Modifica abitudini** (`habManView`, `habEdView`, 30/12/2026): aggiungere, rinominare, riordinare, eliminare, riattivare; massimo `HAB_MAX` = 12. `allen` si rinomina ma non si
   elimina. Ogni abitudine ha i periodi in cui è attiva: conti e grafici guardano solo quei giorni, quindi **usare sempre `habs(giorno)`, `habsIn(giorni)`, `habOn`**, mai `C.habits`.
-  Con più di 5 abitudini la scelta del grafico è un elenco (`habpick`); con più di 6 i cerchi della schermata scorrono. Prove: `_prova/abitudini.js` (`abitudini.html`).
+  Con più di 5 abitudini la scelta del grafico è un elenco (`habpick`); con più di 6 i cerchi della schermata scorrono di lato. Prove: `_prova/abitudini.js` (`abitudini.html`).
   Un pannello aperto da una schermata ci torna chiudendosi (`sheet.back`, `sheetBack`). Gli altri widget usano ancora i pannelli;
   candidato: Obiettivi.
   **Statistiche** (`statsPage`, dal livello Mese, al posto del vecchio pannello): un mese (`stOff`) confrontato con quello prima, poi Mesi, Anno (un quadratino
@@ -81,8 +81,8 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
 - **Scrittura veloce** (`parseQuick`, `quickFill`): in "Aggiungi attività" riconosce giorno, ora, periodo, area, reminder e scadenza.
 - **Settimana a orari** (`hoursView`, solo computer, scelta in `agenda-vista-pc`): attività trascinabili su giorno e ora, impegni fissi
   solo sull'ora (salvati in `fx`), clic su uno spazio vuoto = nuova attività.
-- **Giorno** (`viewGiorno`): Abitudini (largo, cerchi spuntabili dal widget, 5 per riga; con più di 5
-  abitudini il riquadro scorre in verticale e la riga sotto si intravede), Agenda (alto,
+- **Giorno** (`viewGiorno`): Abitudini (largo, cerchi spuntabili dal widget, una riga sola; con più di 5
+  abitudini scorre di lato, `.habrow.many`, scelta dell'utente 01/01/2027: lì il gesto orizzontale è lo scorrimento del telefono e non cambia livello; al computer rotellina o trascinamento, `hx`; prove `_prova/riga.js`), Agenda (alto,
   linea "adesso", passati barrati), Acqua (piccolo, + e −), Priorità (piccolo, spuntabili), In sospeso (piccolo,
   contatore), Domani (piccolo: i primi impegni del giorno dopo, in evidenza dalle 19).
   Nel riquadro Abitudini il pulsante "ieri" (`habOff`) serve a rimediare a una sera dimenticata; torna a oggi riaprendo l'app.
