@@ -31,7 +31,7 @@ const app = document.getElementById('app'), note = document.getElementById('note
 const toast = document.getElementById('toast'), tmsg = document.getElementById('tmsg'), tundo = document.getElementById('tundo');
 const CACHE = 'agenda-cache-v1';
 // Versione mostrata in fondo alla pagina: aggiornala insieme ai "?v=" in index.html a ogni pubblicazione.
-const VERSION = '2027-01-01.1';
+const VERSION = '2027-01-01.2';
 
 function flash(msg, undo, ms) { tmsg.textContent = msg; tundo.hidden = !undo; toast.classList.add('show'); clearTimeout(flash.t); flash.t = setTimeout(() => toast.classList.remove('show'), ms || (undo ? 5000 : 1800)); }
 function cacheSave() { try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) {} }
@@ -1040,14 +1040,14 @@ function finUpAdd(list) {
   up.err = '';
   for (const f of list) {
     if (/\.xls$/i.test(f.name)) up.err = `“${f.name}” è un Excel vecchio: aprilo, salvalo come .xlsx e riprova.`;
-    else if (!/\.(csv|xlsx)$/i.test(f.name)) up.err = `“${f.name}” non va bene: serve l'estratto in Excel (.xlsx) o CSV.`;
+    else if (!/\.(csv|xlsx|html?)$/i.test(f.name)) up.err = `“${f.name}” non va bene: serve l'estratto in Excel (.xlsx) o CSV, oppure il report HTML di Tickmill.`;
     else if (f.size > 2e7) up.err = `“${f.name}” è troppo grande per essere un estratto.`;
     else up.files = [...up.files.filter(x => x.name !== f.name), f];
   }
   render(true);
 }
 function finUpPick() {
-  const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv,.xlsx,.xls', multiple: true });
+  const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv,.xlsx,.xls,.htm,.html', multiple: true });
   i.onchange = () => finUpAdd(i.files);
   i.click();
 }
@@ -2192,7 +2192,7 @@ function panelSub(p) {
     case 'orvac': return 'Dal primo all’ultimo giorno';
     case 'menu': return 'Versione ' + VERSION;
     case 'fintel': return 'Solo da guardare, protette da password';
-    case 'finup': return 'Revolut e Trade Republic, in Excel o CSV';
+    case 'finup': return 'Revolut, Trade Republic e Tickmill';
     default: return '';
   }
 }

@@ -126,7 +126,7 @@ Pubblicata come sito statico su GitHub Pages; i dati stanno su Supabase.
   Sul telefono la password si scrive una volta, poi Face ID (WebAuthn, `finFaceOn`/`finFace`): la chiave resta in IndexedDB, non esportabile, solo
   se Face ID è attivo. Face ID è un controllo dell'app, non cifra la chiave. Si richiude uscendo dall'app; "Esci" cancella chiave e copia locale.
   Prova: `_prova/build-finvero.py` → `finvero.html` (dati inventati, Face ID simulato).
-- **Carica estratti** (`up`, `finUp*`): CSV o Excel .xlsx (letti da `finanza/programma/excel.py`) vanno in `finanza/da-caricare` (unica cartella scrivibile) con `richiesta.json`; il
+- **Carica estratti** (`up`, `finUp*`): CSV, Excel .xlsx (letti da `finanza/programma/excel.py`) o report HTML di Tickmill (MetaTrader 4, `finanza/programma/conti/tickmill.py`; sezione Investimenti della dashboard, prove `_prova/invest-prove.py` e `invest-misure.html`) vanno in `finanza/da-caricare` (unica cartella scrivibile) con `richiesta.json`; il
   collegamento `agenda-finanze:` avvia `finanza/programma/carica.py`, che risponde con `esito.json`. Il collegamento si crea con il doppio
   clic dell'utente su `finanza/collega-agenda.bat` (dal terminale di Claude il registro resta nell'area privata dell'app).
   Prove: `_prova/build-finanze.py` → `finanze.html` (`?auto=1` = scelta file simulata), `_prova/estratti-finti.py` e `_prova/finanza-prova/`
